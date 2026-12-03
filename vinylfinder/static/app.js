@@ -1,0 +1,438 @@
+"use strict";
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const state = { tab: "candidates", candidates: [], selected: new Map(), status: null, polling: false };
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+function toast(msg, ms = 4000) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+async function run(fn) {
+  try { return await fn(); } catch (e) { toast(e.message, 6000); }
+}
+
+const money = (v, cur) => (v == null ? "–" : `${Math.round(v).toLocaleString("sv-SE")} ${cur || ""}`.trim());
+
+// ---------------------------------------------------------------- tabs
+function showTab(name) {
+  state.tab = name;
+  $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
+  ({ candidates: loadCandidates, wantlist: loadWantlist, merges: loadMerges, settings: loadSettings, setup: loadSetup }[name])();
+}
+$$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// ---------------------------------------------------------------- status & jobs
+async function refreshStatus() {
+  const s = await api("/api/status");
+  state.status = s;
+  const parts = [];
+  if (s.scrobbles) parts.push(`${s.scrobbles.toLocaleString()} plays${s.first ? ` since ${s.first.slice(0, 4)}` : ""}`);
+  if (s.discogs_synced_at) parts.push(`${s.collection} owned · ${s.wants} wanted`);
+  $("#status-line").textContent = parts.join(" · ");
+  renderJobs(s.jobs);
+  return s;
+}
+
+const JOB_NAMES = { lastfm: "Last.fm", discogs: "Discogs account", match: "Discogs matching", market: "Prices" };
+function renderJobs(jobs) {
+  const now = Date.now() / 1000;
+  $("#jobs").innerHTML = Object.entries(jobs)
+    .filter(([, j]) => j.running || j.error || now - (j.finished || 0) < 8)
+    .map(([name, j]) => {
+      const pct = j.total ? Math.min(100, (100 * j.done) / j.total) : j.running ? 5 : 100;
+      return `<div class="job ${j.error ? "error" : ""}"><b>${JOB_NAMES[name] || name}:</b> ${esc(j.error || j.message)}
+        ${j.running ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ""}</div>`;
+    })
+    .join("");
+}
+
+async function startJob(path, body = {}) {
+  await run(async () => {
+    await api(path, body);
+    poll();
+  });
+}
+
+async function poll() {
+  if (state.polling) return;
+  state.polling = true;
+  let wasRunning = true;
+  while (wasRunning) {
+    await new Promise((r) => setTimeout(r, 1200));
+    const s = await refreshStatus().catch(() => null);
+    wasRunning = s && Object.values(s.jobs).some((j) => j.running);
+  }
+  state.polling = false;
+  showTab(state.tab);
+  setTimeout(refreshStatus, 9000);
+}
+
+$("#btn-sync-lastfm").addEventListener("click", () => startJob("/api/sync/lastfm"));
+$("#btn-sync-discogs").addEventListener("click", () => startJob("/api/sync/discogs"));
+
+// ---------------------------------------------------------------- candidates
+async function loadCandidates() {
+  const data = await run(() => api(`/api/candidates?show_hidden=${$("#f-hidden").checked}`));
+  if (!data) return;
+  state.candidates = data.items;
+  renderCandidates();
+}
+
+function filteredCandidates() {
+  const q = $("#f-search").value.trim().toLowerCase();
+  return state.candidates.filter((c) => {
+    if ($("#f-forgotten").checked && !c.forgotten) return false;
+    if (!$("#f-wanted").checked && c.wanted) return false;
+    if (q && !`${c.artist} ${c.title}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function renderCandidates() {
+  const list = $("#cand-list");
+  const items = filteredCandidates();
+  const s = state.status || {};
+  if (!s.scrobbles) {
+    list.innerHTML = `<div class="empty">No listening history yet. Add your Last.fm details in <b>Setup</b>, then click <b>Sync Last.fm</b>.</div>`;
+    $("#cand-summary").textContent = "";
+    return;
+  }
+  const matched = items.filter((c) => c.discogs).length;
+  $("#cand-summary").textContent = `${items.length} candidates · ${matched} checked on Discogs · ranked by coverage, plays and how "forgotten" they are`;
+  list.innerHTML = "";
+  if (!items.length) list.innerHTML = `<div class="empty">Nothing matches these rules. Try loosening them in the <b>Rules</b> tab.</div>`;
+  for (const c of items) list.appendChild(candidateCard(c));
+  updateSelectedButton();
+}
+
+function candidateCard(c) {
+  const el = $("#tpl-candidate").content.firstElementChild.cloneNode(true);
+  el.dataset.id = c.id;
+  $(".artist", el).textContent = c.artist;
+  $(".album", el).textContent = c.title;
+  if (c.discogs?.cover) $(".cover", el).src = c.discogs.cover;
+  const badges = [];
+  if (c.forgotten) badges.push(`<span class="badge forgot">Forgotten</span>`);
+  if (c.love) badges.push(`<span class="badge love">Clearly loved</span>`);
+  if (c.album_rule) badges.push(`<span class="badge">Most of the album</span>`);
+  if (c.track_rule) badges.push(`<span class="badge">Loved track</span>`);
+  if (c.wanted) badges.push(`<span class="badge wanted">In wantlist</span>`);
+  if (c.owned) badges.push(`<span class="badge wanted">Owned</span>`);
+  if (c.dismissed) badges.push(`<span class="badge">Dismissed</span>`);
+  if (c.variants.length > 1) badges.push(`<span class="badge" title="${esc(c.variants.join("\n"))}">${c.variants.length} editions merged</span>`);
+  $(".badges", el).innerHTML = badges.join("");
+  $(".reasons", el).innerHTML = c.reasons.map((r) => `<li>${esc(r)}</li>`).join("");
+  $(".stats", el).textContent =
+    `${c.window_plays} plays in window · ${c.all_time_plays} all time · peak ${c.peak_year} · last played ${c.last_played}` +
+    (c.tracks_estimated ? " · track count estimated (tracklist not found)" : "");
+
+  $(".btn-tracks", el).addEventListener("click", () => toggleTracks(c, el));
+  const dis = $(".btn-dismiss", el);
+  dis.textContent = c.dismissed ? "Restore" : "Not interested";
+  dis.addEventListener("click", () =>
+    run(async () => {
+      await api("/api/dismiss", { id: c.id, undo: c.dismissed });
+      loadCandidates();
+    })
+  );
+
+  const pick = $(".pick", el);
+  const rid = c.chosen_release_id;
+  pick.disabled = !rid || c.wanted || c.owned;
+  pick.title = c.wanted ? "Already in your wantlist" : rid ? "Select to add to wantlist" : "Find it on Discogs first";
+  pick.checked = state.selected.has(c.id);
+  el.classList.toggle("is-selected", pick.checked);
+  pick.addEventListener("change", () => {
+    if (pick.checked) state.selected.set(c.id, { release_id: c.chosen_release_id, notes: `Vinyl Finder: ${c.reasons[0] || ""}` });
+    else state.selected.delete(c.id);
+    el.classList.toggle("is-selected", pick.checked);
+    updateSelectedButton();
+  });
+
+  renderDiscogs($(".discogs", el), c);
+  return el;
+}
+
+function versionPrice(c, v) {
+  const m = c.market?.[v.release_id];
+  if (m) return { lowest: m.lowest, currency: m.currency, num_for_sale: m.num_for_sale, checked: true };
+  if (v.price_checked) return { lowest: v.lowest, currency: v.currency, num_for_sale: v.num_for_sale, checked: true };
+  return { checked: false };
+}
+
+function renderDiscogs(box, c) {
+  const d = c.discogs;
+  const search = `https://www.discogs.com/search/?q=${encodeURIComponent(`${c.artist} ${c.title}`)}&type=all&format_exact=Vinyl`;
+  if (!d) {
+    box.innerHTML = `<div class="muted">Not checked on Discogs yet.</div><button class="secondary btn-find">Find on Discogs</button>`;
+    $(".btn-find", box).addEventListener("click", () => startJob("/api/match", { ids: [c.id] }));
+    return;
+  }
+  if (d.status !== "ok") {
+    const msg = d.status === "no_vinyl" ? "No vinyl versions on Discogs." : "No match found on Discogs.";
+    box.innerHTML = `<div class="muted">${msg}</div><div class="links"><a href="${search}" target="_blank" rel="noopener">Search Discogs</a>
+      ${d.master_id ? `<a href="https://www.discogs.com/master/${d.master_id}" target="_blank" rel="noopener">Master release</a>` : ""}
+      <button class="link btn-find">Try again</button></div>`;
+    $(".btn-find", box).addEventListener("click", () => startJob("/api/match", { ids: [c.id] }));
+    return;
+  }
+  const all = [...d.priced, ...d.others];
+  const chosen = all.find((v) => v.release_id === c.chosen_release_id) || d.priced[0] || all[0];
+  const label = (v) => {
+    const p = versionPrice(c, v);
+    const price = p.checked ? (p.num_for_sale ? `${money(p.lowest, p.currency)}, ${p.num_for_sale} for sale` : "none for sale") : "price not checked";
+    return `${v.year || "????"} · ${v.country || "?"} · ${v.format} · ${v.label} — ${price}${v.release_id === d.suggested ? " ★" : ""}`;
+  };
+  const p = versionPrice(c, chosen);
+  box.innerHTML = `
+    <div class="muted">${d.vinyl_versions} vinyl version${d.vinyl_versions === 1 ? "" : "s"} on Discogs</div>
+    <select class="ver">${all.map((v) => `<option value="${v.release_id}" ${v === chosen ? "selected" : ""}>${esc(label(v))}</option>`).join("")}</select>
+    <div><b>${esc(chosen.format)}</b>${chosen.special.length ? ` <span class="badge love">${esc(chosen.special.join(", "))}</span>` : ""}</div>
+    <div class="muted">${esc([chosen.label, chosen.catno, chosen.country, chosen.year].filter(Boolean).join(" · "))}</div>
+    <div>${p.checked
+      ? p.num_for_sale ? `<span class="price">${money(p.lowest, p.currency)}</span> lowest · ${p.num_for_sale} for sale` : "None for sale right now"
+      : `<button class="link btn-price">Check price</button>`}</div>
+    ${chosen.release_id === d.suggested ? `<div class="muted why">Suggested: ${esc(d.suggest_reason)}</div>` : d.suggested ? "" : `<div class="muted why">${esc(d.suggest_reason)}</div>`}
+    <div class="links">
+      <a href="${chosen.url}" target="_blank" rel="noopener">Release</a>
+      <a href="${chosen.sell_url}" target="_blank" rel="noopener">Buy</a>
+      <a href="${chosen.history_url}" target="_blank" rel="noopener">Sales history</a>
+      ${d.master_url ? `<a href="${d.master_url}" target="_blank" rel="noopener">All versions</a>` : ""}
+    </div>`;
+  $(".ver", box).addEventListener("change", (e) =>
+    run(async () => {
+      const rid = Number(e.target.value);
+      await api("/api/choose", { id: c.id, release_id: rid });
+      c.chosen_release_id = rid;
+      if (state.selected.has(c.id)) state.selected.get(c.id).release_id = rid;
+      renderDiscogs(box, c);
+    })
+  );
+  $(".btn-price", box)?.addEventListener("click", () => startJob("/api/market/refresh", { release_ids: [chosen.release_id] }));
+}
+
+async function toggleTracks(c, el) {
+  const box = $(".tracks", el);
+  if (!box.hidden) return (box.hidden = true);
+  const d = await run(() => api(`/api/album?id=${encodeURIComponent(c.id)}`));
+  if (!d) return;
+  box.innerHTML = `<table><thead><tr><th>Track</th><th>In window</th><th>Months</th><th>All time</th></tr></thead><tbody>
+    ${d.tracks.map((t) => `<tr><td title="${esc(t.variants.join("\n"))}">${esc(t.title)}${t.variants.length > 1 ? ` <span class="muted">(${t.variants.length} names merged)</span>` : ""}</td>
+      <td>${t.window_plays}</td><td>${t.months}</td><td>${t.all_time_plays}</td></tr>`).join("")}
+    </tbody></table>`;
+  box.hidden = false;
+}
+
+function updateSelectedButton() {
+  const n = state.selected.size;
+  const b = $("#btn-add-selected");
+  b.disabled = !n;
+  b.textContent = n ? `Add ${n} to Discogs wantlist` : "Add selected to wantlist";
+}
+
+$("#btn-add-selected").addEventListener("click", () =>
+  run(async () => {
+    const items = [...state.selected.values()];
+    if (!confirm(`Add ${items.length} release(s) to your Discogs wantlist?`)) return;
+    const res = await api("/api/wantlist/add", { items });
+    const failed = res.results.filter((r) => !r.ok);
+    toast(failed.length ? `Added ${items.length - failed.length}; failed: ${failed.map((f) => f.error).join("; ")}` : `Added ${items.length} to your wantlist.`);
+    state.selected.clear();
+    loadCandidates();
+    refreshStatus();
+  })
+);
+$("#btn-match-top").addEventListener("click", () => startJob("/api/match", { top: 20 }));
+["#f-forgotten", "#f-wanted"].forEach((s) => $(s).addEventListener("change", renderCandidates));
+$("#f-hidden").addEventListener("change", loadCandidates);
+$("#f-search").addEventListener("input", renderCandidates);
+
+// ---------------------------------------------------------------- wantlist
+async function loadWantlist() {
+  const data = await run(() => api("/api/wantlist"));
+  if (!data) return;
+  state.wantlist = data;
+  renderWantlist();
+}
+
+function renderWantlist() {
+  const data = state.wantlist;
+  const prio = data.items.filter((w) => w.priority);
+  $("#prio-count").textContent = `${prio.length} / ${data.priority_max}`;
+  $("#want-count").textContent = data.synced_at ? `${data.items.length} releases` : "";
+  $("#prio-list").innerHTML = prio.length
+    ? prio.map((w) => `
+      <div class="prio-card">
+        ${w.thumb ? `<img src="${esc(w.thumb)}" alt="">` : ""}
+        <div class="t">${esc(w.artist)} – ${esc(w.title)}</div>
+        <div class="muted">${esc(w.format)}${w.year ? ` · ${w.year}` : ""}</div>
+        <div>${w.market ? (w.market.num_for_sale ? `<span class="price">${money(w.market.lowest, w.market.currency)}</span> · ${w.market.num_for_sale} for sale` : "None for sale") : `<span class="muted">Price not checked</span>`}</div>
+        <div class="links"><a href="${w.sell_url}" target="_blank" rel="noopener">Buy</a> · <a href="${w.history_url}" target="_blank" rel="noopener">Sales history</a> · <button class="link" data-unstar="${w.release_id}">Remove</button></div>
+        <input placeholder="Note, e.g. max 400 kr, want the 2016 pressing" data-note="${w.release_id}" value="${esc(w.priority_note)}">
+      </div>`).join("")
+    : `<div class="empty">No priority records yet. Star up to ${data.priority_max} items in your wantlist below.</div>`;
+
+  const q = $("#w-search").value.trim().toLowerCase();
+  const rows = data.items.filter((w) => !q || `${w.artist} ${w.title}`.toLowerCase().includes(q));
+  $("#want-table tbody").innerHTML = data.synced_at
+    ? rows.map((w) => `<tr>
+        <td><button class="star ${w.priority ? "on" : ""}" data-star="${w.release_id}" title="Priority">${w.priority ? "★" : "☆"}</button></td>
+        <td style="display:flex;gap:.6rem;align-items:center">${w.thumb ? `<img src="${esc(w.thumb)}" alt="">` : ""}<div><b>${esc(w.artist)}</b><br>${esc(w.title)}</div></td>
+        <td>${esc(w.format)}${w.year ? `<br><span class="muted">${w.year}</span>` : ""}</td>
+        <td>${w.market ? money(w.market.lowest, w.market.currency) : "–"}</td>
+        <td>${w.market ? w.market.num_for_sale : "–"}</td>
+        <td class="muted">${esc((w.date_added || "").slice(0, 10))}</td>
+        <td><a href="${w.sell_url}" target="_blank" rel="noopener">Buy</a> · <a href="${w.history_url}" target="_blank" rel="noopener">History</a></td>
+      </tr>`).join("")
+    : `<tr><td colspan="7" class="muted">Click <b>Sync Discogs</b> to load your wantlist and collection.</td></tr>`;
+}
+
+document.addEventListener("click", (e) => {
+  const star = e.target.closest("[data-star]");
+  const unstar = e.target.closest("[data-unstar]");
+  const el = star || unstar;
+  if (!el) return;
+  const rid = Number(el.dataset.star || el.dataset.unstar);
+  const on = star ? !star.classList.contains("on") : false;
+  run(async () => {
+    const r = await api("/api/priority", { release_id: rid, on });
+    if (!r.ok) return toast(r.error);
+    if (on) api("/api/market/refresh", { release_ids: [rid] }).then(poll).catch(() => {});
+    loadWantlist();
+  });
+});
+document.addEventListener("change", (e) => {
+  const note = e.target.closest("[data-note]");
+  if (note) run(() => api("/api/priority", { release_id: Number(note.dataset.note), on: true, note: note.value }));
+});
+$("#w-search").addEventListener("input", renderWantlist);
+$("#btn-prices-prio").addEventListener("click", () => {
+  const ids = (state.wantlist?.items || []).filter((w) => w.priority).map((w) => w.release_id);
+  if (!ids.length) return toast("No priority items yet.");
+  startJob("/api/market/refresh", { release_ids: ids });
+});
+
+// ---------------------------------------------------------------- merges
+async function loadMerges() {
+  const d = await run(() => api("/api/merges"));
+  if (!d) return;
+  const block = (kind, items, nameKey) =>
+    items.length
+      ? items.map((m) => `<div class="merge"><div class="muted">${esc(m.artist || m.artist_n)} · ${m.plays} plays</div>
+          ${m.variants.map((v) => `<div class="v"><span>${esc(v.name)} <span class="muted">(${v.plays})</span></span>
+            <button class="link" data-sep="${kind}" data-artist="${esc(m.artist_n)}" data-raw="${esc(v.name)}">Separate</button></div>`).join("")}</div>`).join("")
+      : `<div class="empty">Nothing merged yet.</div>`;
+  $("#merge-albums").innerHTML = block("album", d.albums);
+  $("#merge-tracks").innerHTML = block("track", d.tracks);
+  $("#merge-overrides").innerHTML = d.overrides.length
+    ? d.overrides.map((o) => `<div class="merge v"><span>${esc(o.kind)}: <b>${esc(o.raw_n)}</b> (${esc(o.artist_n)}) kept separate</span>
+        <button class="link" data-undo="${esc(o.kind)}" data-artist="${esc(o.artist_n)}" data-raw="${esc(o.raw_n)}">Undo</button></div>`).join("")
+    : `<div class="muted">None.</div>`;
+}
+document.addEventListener("click", (e) => {
+  const sep = e.target.closest("[data-sep]");
+  const undo = e.target.closest("[data-undo]");
+  const el = sep || undo;
+  if (!el) return;
+  run(async () => {
+    await api("/api/overrides", {
+      kind: el.dataset.sep || el.dataset.undo,
+      artist_n: el.dataset.artist,
+      raw_name: el.dataset.raw,
+      target: sep ? "__separate__" : null,
+    });
+    toast(sep ? "Kept separate. Candidates are recalculated." : "Correction removed.");
+    loadMerges();
+  });
+});
+
+// ---------------------------------------------------------------- settings
+async function loadSettings() {
+  const s = await run(() => api("/api/settings"));
+  if (!s) return;
+  const f = $("#settings-form");
+  for (const [k, v] of Object.entries(s)) {
+    const input = f.elements[k];
+    if (!input) continue;
+    if (input.type === "checkbox") input.checked = v;
+    else input.value = v;
+  }
+}
+$("#settings-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const body = {};
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    body[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  }
+  run(async () => {
+    await api("/api/settings", body);
+    toast("Rules saved.");
+    if (state.status?.scrobbles) api("/api/sync/tracklists", {}).then(poll).catch(() => {});
+  });
+});
+$("#btn-reset").addEventListener("click", () =>
+  run(async () => {
+    const defaults = {
+      window_years: 10, window_start: "", window_end: "", track_min_plays: 25, track_min_months: 4,
+      album_min_track_pct: 60, album_min_track_plays: 5, album_min_months: 3, album_min_tracks: 5,
+      forgotten_peak_years_ago: 3, forgotten_recent_max: 5, love_track_pct: 80, love_track_plays: 10,
+      love_total_plays: 150, include_compilations: false, priority_max: 5,
+    };
+    await api("/api/settings", defaults);
+    loadSettings();
+    toast("Rules reset to defaults.");
+  })
+);
+
+// ---------------------------------------------------------------- setup
+async function loadSetup() {
+  const s = await refreshStatus();
+  const c = s.credentials;
+  const f = $("#creds-form");
+  f.elements.lastfm_user.value = c.lastfm_user;
+  f.elements.discogs_user.value = c.discogs_user;
+  f.elements.currency.value = c.currency || "SEK";
+  f.elements.lastfm_api_key.placeholder = c.has_lastfm_key ? "saved (leave blank to keep)" : "";
+  f.elements.discogs_token.placeholder = c.has_discogs_token ? "saved (leave blank to keep)" : "";
+  $("#setup-status").innerHTML = `<p class="muted">Last.fm: ${c.has_lastfm_key && c.lastfm_user ? "ready" : "not set up"} ·
+    Discogs: ${c.has_discogs_token && c.discogs_user ? "ready" : "not set up"} ·
+    History: ${s.scrobbles.toLocaleString()} plays${s.first ? ` (${s.first} → ${s.last})` : ""}${s.scrobbles && !s.history_complete ? ", still downloading older plays" : ""}</p>`;
+}
+$("#creds-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const body = Object.fromEntries([...f.elements].filter((el) => el.name).map((el) => [el.name, el.value]));
+  run(async () => {
+    await api("/api/credentials", body);
+    f.elements.lastfm_api_key.value = "";
+    f.elements.discogs_token.value = "";
+    toast("Saved. Now click Sync Last.fm (and Sync Discogs).");
+    loadSetup();
+  });
+});
+
+// ---------------------------------------------------------------- boot
+(async () => {
+  const s = await run(refreshStatus);
+  if (s && !s.credentials.has_lastfm_key && !s.scrobbles) showTab("setup");
+  else showTab("candidates");
+  if (s && Object.values(s.jobs).some((j) => j.running)) poll();
+})();

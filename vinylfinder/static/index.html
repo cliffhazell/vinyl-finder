@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vinyl Finder</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="disc"></span> Vinyl Finder</div>
+  <nav>
+    <button data-tab="candidates" class="active">Candidates</button>
+    <button data-tab="wantlist">Want list</button>
+    <button data-tab="merges">Merges</button>
+    <button data-tab="settings">Rules</button>
+    <button data-tab="setup">Setup</button>
+  </nav>
+  <div class="sync">
+    <span id="status-line" class="muted"></span>
+    <button id="btn-sync-lastfm" class="secondary">Sync Last.fm</button>
+    <button id="btn-sync-discogs" class="secondary">Sync Discogs</button>
+  </div>
+</header>
+<div id="jobs"></div>
+<div id="toast" hidden></div>
+
+<main>
+  <!-- Candidates -->
+  <section id="tab-candidates" class="tab active">
+    <div class="toolbar">
+      <label><input type="checkbox" id="f-forgotten"> Forgotten only</label>
+      <label><input type="checkbox" id="f-wanted" checked> Show already in wantlist</label>
+      <label><input type="checkbox" id="f-hidden"> Show owned &amp; dismissed</label>
+      <input type="search" id="f-search" placeholder="Filter by artist or album">
+      <span class="spacer"></span>
+      <button id="btn-match-top" class="secondary">Find top 20 on Discogs</button>
+      <button id="btn-add-selected" disabled>Add selected to wantlist</button>
+    </div>
+    <p id="cand-summary" class="muted"></p>
+    <div id="cand-list"></div>
+  </section>
+
+  <!-- Want list -->
+  <section id="tab-wantlist" class="tab">
+    <h2>Priority <span class="muted" id="prio-count"></span></h2>
+    <p class="muted">The few records you're actively hunting for right now. Star items in your wantlist below to add them.</p>
+    <div id="prio-list" class="prio-grid"></div>
+    <div class="toolbar">
+      <h2>Discogs wantlist <span class="muted" id="want-count"></span></h2>
+      <span class="spacer"></span>
+      <input type="search" id="w-search" placeholder="Filter">
+      <button id="btn-prices-prio" class="secondary">Refresh priority prices</button>
+    </div>
+    <table class="list" id="want-table">
+      <thead><tr><th></th><th>Release</th><th>Format</th><th>Lowest</th><th>For sale</th><th>Added</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- Merges -->
+  <section id="tab-merges" class="tab">
+    <p class="muted">Names that were grouped as the same album or track. Remasters, deluxe editions and "feat." credits
+      are merged; remixes, live versions, demos, edits and alternate mixes are kept separate. If something was
+      merged wrongly, click <b>Separate</b>.</p>
+    <div class="two-col">
+      <div><h2>Albums</h2><div id="merge-albums"></div></div>
+      <div><h2>Tracks</h2><div id="merge-tracks"></div></div>
+    </div>
+    <h2>Your corrections</h2>
+    <div id="merge-overrides"></div>
+  </section>
+
+  <!-- Settings -->
+  <section id="tab-settings" class="tab">
+    <form id="settings-form" class="settings">
+      <fieldset>
+        <legend>Time window</legend>
+        <p class="muted">Only plays inside this window count toward the rules. "Peak year" and "last played" always use your full history.</p>
+        <label>Last <input type="number" name="window_years" min="1" max="40" step="1"> years</label>
+        <label>or from <input type="date" name="window_start"></label>
+        <label>to <input type="date" name="window_end"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Rule A: one track you loved</legend>
+        <label>At least <input type="number" name="track_min_plays" min="1"> plays of a single track</label>
+        <label>spread over at least <input type="number" name="track_min_months" min="1"> different months</label>
+      </fieldset>
+      <fieldset>
+        <legend>Rule B: most of the album</legend>
+        <label>At least <input type="number" name="album_min_track_pct" min="1" max="100"> % of the album's tracks</label>
+        <label>each played at least <input type="number" name="album_min_track_plays" min="1"> times</label>
+        <label>across at least <input type="number" name="album_min_months" min="1"> different months</label>
+        <label>on albums with at least <input type="number" name="album_min_tracks" min="1"> tracks</label>
+      </fieldset>
+      <fieldset>
+        <legend>"Forgotten" boost</legend>
+        <label>Busiest year at least <input type="number" name="forgotten_peak_years_ago" min="0"> years ago</label>
+        <label>and at most <input type="number" name="forgotten_recent_max" min="0"> plays in the last 12 months</label>
+      </fieldset>
+      <fieldset>
+        <legend>"Clearly love" (suggest a special pressing)</legend>
+        <label>At least <input type="number" name="love_track_pct" min="1" max="100"> % of tracks</label>
+        <label>played at least <input type="number" name="love_track_plays" min="1"> times each</label>
+        <label>or <input type="number" name="love_total_plays" min="1"> total album plays</label>
+      </fieldset>
+      <fieldset>
+        <legend>Other</legend>
+        <label><input type="checkbox" name="include_compilations"> Include compilations (greatest hits, best of…)</label>
+        <label>Priority list size <input type="number" name="priority_max" min="1" max="20"></label>
+      </fieldset>
+      <div class="actions"><button type="submit">Save rules</button> <button type="button" id="btn-reset" class="secondary">Reset to defaults</button></div>
+    </form>
+  </section>
+
+  <!-- Setup -->
+  <section id="tab-setup" class="tab">
+    <form id="creds-form" class="settings">
+      <fieldset>
+        <legend>Last.fm</legend>
+        <p class="muted">Create an API account at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">last.fm/api/account/create</a>
+          (any app name; callback URL can be blank) and paste the <b>API key</b>.</p>
+        <label>Username <input name="lastfm_user" autocomplete="off"></label>
+        <label>API key <input name="lastfm_api_key" type="password" autocomplete="off" placeholder=""></label>
+      </fieldset>
+      <fieldset>
+        <legend>Discogs</legend>
+        <p class="muted">Generate a personal access token at <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener">discogs.com/settings/developers</a>.</p>
+        <label>Username <input name="discogs_user" autocomplete="off"></label>
+        <label>Token <input name="discogs_token" type="password" autocomplete="off"></label>
+        <label>Currency <select name="currency">
+          <option>SEK</option><option>EUR</option><option>GBP</option><option>USD</option>
+        </select></label>
+      </fieldset>
+      <p class="muted">Keys are saved only on this computer, in <code>data/credentials.json</code>.</p>
+      <div class="actions"><button type="submit">Save</button></div>
+    </form>
+    <div id="setup-status"></div>
+  </section>
+</main>
+
+<template id="tpl-candidate">
+  <article class="cand">
+    <input type="checkbox" class="pick" title="Select to add to wantlist">
+    <img class="cover" alt="">
+    <div class="info">
+      <div class="title"><b class="artist"></b> – <span class="album"></span></div>
+      <div class="badges"></div>
+      <ul class="reasons"></ul>
+      <div class="stats muted"></div>
+      <div class="actions">
+        <button class="link btn-tracks">Tracks</button>
+        <button class="link btn-dismiss">Not interested</button>
+      </div>
+      <div class="tracks" hidden></div>
+    </div>
+    <div class="discogs"></div>
+  </article>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
