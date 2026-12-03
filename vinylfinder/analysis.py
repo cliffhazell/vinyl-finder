@@ -243,7 +243,7 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
             and coverage * 100 >= s["album_min_track_pct"]
             and len(album_months) >= s["album_min_months"]
         )
-        if not (track_rule or album_rule):
+        if not (album_rule or (track_rule and s["track_rule_alone"])):
             continue
 
         # All-time shape of the listening: when did it peak, is it quiet now?
@@ -275,6 +275,7 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
             coverage * 50
             + min(window_total, 300) / 300 * 30
             + min(top_plays, 100) / 100 * 10
+            + (10 if track_rule else 0)
             + (20 if forgotten else 0)
         )
         results.append(

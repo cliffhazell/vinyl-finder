@@ -391,8 +391,8 @@ $("#settings-form").addEventListener("submit", (e) => {
 $("#btn-reset").addEventListener("click", () =>
   run(async () => {
     const defaults = {
-      window_years: 10, window_start: "", window_end: "", track_min_plays: 25, track_min_months: 4,
-      album_min_track_pct: 60, album_min_track_plays: 5, album_min_months: 3, album_min_tracks: 5,
+      window_years: 10, window_start: "", window_end: "", track_min_plays: 25, track_min_months: 4, track_rule_alone: false,
+      album_min_track_pct: 50, album_min_track_plays: 10, album_min_months: 3, album_min_tracks: 5,
       forgotten_peak_years_ago: 3, forgotten_recent_max: 5, love_track_pct: 80, love_track_plays: 10,
       love_total_plays: 150, include_compilations: false, priority_max: 5,
     };

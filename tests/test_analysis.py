@@ -22,17 +22,28 @@ def run(db, **overrides):
 
 def test_default_rules(db):
     found = run(db)
-    assert set(found) == {"Glass Weather", "Northbound", "Halcyon Static", "Signal Fires"}
+    assert set(found) == {"Glass Weather", "Northbound", "Signal Fires"}
     gw = found["Glass Weather"]
     assert gw["album_rule"] and gw["forgotten"] and gw["love"]
     assert gw["tracks_qualifying"] == 10 and gw["tracks_total"] == 10  # demo outtake not counted
     assert len(gw["variants"]) == 3
-    assert found["Halcyon Static"]["track_rule"] and not found["Halcyon Static"]["album_rule"]
     assert not found["Signal Fires"]["forgotten"]
 
 
+def test_loved_track_alone_is_opt_in(db):
+    assert "Halcyon Static" not in run(db)
+    hs = run(db, track_rule_alone=True)["Halcyon Static"]
+    assert hs["track_rule"] and not hs["album_rule"]
+
+
+def test_loved_track_boosts_score(db):
+    boosted = run(db, track_min_plays=1, track_min_months=1)["Glass Weather"]
+    plain = run(db, track_min_plays=1000)["Glass Weather"]
+    assert boosted["track_rule"] and plain["score"] < boosted["score"]
+
+
 def test_binge_and_single_listen_excluded(db):
-    found = run(db, track_min_plays=1, track_min_months=2)
+    found = run(db, track_min_plays=1, track_min_months=2, track_rule_alone=True)
     assert "Summer Static" not in found  # 45 plays, but all in one week
     assert "Numbers" not in run(db)
 
@@ -56,7 +67,7 @@ def test_window_excludes_old_plays(db):
 
 def test_thresholds_are_live(db):
     assert "Northbound" not in run(db, album_min_track_pct=95)
-    assert "Halcyon Static" not in run(db, track_min_plays=60)
+    assert "Halcyon Static" not in run(db, track_min_plays=60, track_rule_alone=True)
 
 
 def test_separate_override(db):

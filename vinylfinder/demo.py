@@ -44,9 +44,9 @@ def seed(db: DB, now: float | None = None) -> int:
     # 2. Solid album habit, a bit more recent.
     for t in ["Northbound", "Salt Roads", "Kilometre Zero", "Ash & Cedar", "Rivers Run Late", "Quiet Engine",
               "Lighthouse Keeper"]:
-        plays("Mira Solano", "Northbound", t, rnd.randint(6, 11), _ts(2019, 2), _ts(2020, 11))
+        plays("Mira Solano", "Northbound", t, rnd.randint(8, 16), _ts(2019, 2), _ts(2020, 11))
 
-    # 3. One track loved for years; its remix is a different recording.
+    # 3. One track loved for years (not enough on its own by default); its remix is a different recording.
     plays("Kestrel Union", "Halcyon Static", "Halcyon Static", 48, _ts(2017, 6), _ts(2020, 9))
     plays("Kestrel Union", "Halcyon Static (Remixes)", "Halcyon Static (Night Drive Remix)", 20,
           _ts(2018, 1), _ts(2018, 12))
@@ -61,7 +61,7 @@ def seed(db: DB, now: float | None = None) -> int:
 
     # 6. Current favourite (qualifies but is not "forgotten").
     for t in ["Signal Fires", "Kites", "Tin Roof", "Morning Static", "Lowlands", "Embers"]:
-        plays("Paper Comets", "Signal Fires", t, rnd.randint(7, 12), int(now - 300 * DAY), int(now - 5 * DAY))
+        plays("Paper Comets", "Signal Fires", t, rnd.randint(10, 16), int(now - 300 * DAY), int(now - 5 * DAY))
 
     # Background noise: lots of artists with a handful of plays.
     for a in range(60):

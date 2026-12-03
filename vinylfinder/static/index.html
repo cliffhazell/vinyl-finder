@@ -82,12 +82,14 @@
         <label>to <input type="date" name="window_end"></label>
       </fieldset>
       <fieldset>
-        <legend>Rule A: one track you loved</legend>
+        <legend>Loved track</legend>
+        <p class="muted">Ranks an album higher. On its own it doesn't make the album a candidate unless you tick the box below.</p>
         <label>At least <input type="number" name="track_min_plays" min="1"> plays of a single track</label>
         <label>spread over at least <input type="number" name="track_min_months" min="1"> different months</label>
+        <label><input type="checkbox" name="track_rule_alone"> A loved track alone is enough to make its album a candidate</label>
       </fieldset>
       <fieldset>
-        <legend>Rule B: most of the album</legend>
+        <legend>Most of the album (required)</legend>
         <label>At least <input type="number" name="album_min_track_pct" min="1" max="100"> % of the album's tracks</label>
         <label>each played at least <input type="number" name="album_min_track_plays" min="1"> times</label>
         <label>across at least <input type="number" name="album_min_months" min="1"> different months</label>
