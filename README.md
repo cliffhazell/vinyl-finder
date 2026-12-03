@@ -31,7 +31,7 @@ pip install -r requirements.txt
 python run.py
 ```
 
-Your browser opens at <http://localhost:8000>. Next time, just activate the venv and run `python run.py`.
+Your browser opens at <http://127.0.0.1:8000>. If Safari refuses it with an "HTTPS-Only" error, open that address in Chrome or Firefox instead. Next time, just activate the venv and run `python run.py`.
 
 **Try it first without any accounts:** `python run.py --demo` loads made-up listening history into a separate
 database (`data-demo/`).

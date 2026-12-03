@@ -26,7 +26,7 @@ if args.demo and not svc.db.one("SELECT COUNT(*) n FROM scrobbles")["n"]:
 
     seed(svc.db)
 
-url = f"http://localhost:{args.port}"
+url = f"http://127.0.0.1:{args.port}"
 print(f"\n  Vinyl Finder running at {url}  (Ctrl+C to stop)\n")
 if not args.no_browser:
     threading.Timer(1.0, lambda: webbrowser.open(url)).start()
