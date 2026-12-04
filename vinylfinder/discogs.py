@@ -99,6 +99,9 @@ class Discogs:
         params = {"notes": notes} if notes else None
         return self._req("PUT", f"/users/{self.user}/wants/{release_id}", params=params)
 
+    def remove_want(self, release_id: int) -> dict:
+        return self._req("DELETE", f"/users/{self.user}/wants/{release_id}")
+
     # --- catalogue ---------------------------------------------------------
     def find_master(self, artist: str, title: str) -> dict | None:
         want_a, want_t = artist_key(artist), album_key(title)

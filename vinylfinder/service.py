@@ -95,6 +95,9 @@ class Service:
         self._index = None
         self._index_key = None
         self._index_lock = threading.Lock()
+        from .japan import Japan
+
+        self.japan = Japan(self)
 
     # --- settings & clients -------------------------------------------------
     def settings(self) -> dict:

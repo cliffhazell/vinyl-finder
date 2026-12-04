@@ -130,6 +130,21 @@ def create_app(service: Service | None = None) -> FastAPI:
     def priority(body: dict = Body(...)):
         return svc.set_priority(int(body["release_id"]), bool(body.get("on")), body.get("note", ""))
 
+    # --- Japanese pressings ------------------------------------------------------------
+    @app.get("/api/japan")
+    def japan():
+        return svc.japan.listing()
+
+    @app.post("/api/japan/scan")
+    def japan_scan(body: dict = Body(default={})):
+        svc.discogs()
+        ids = [int(m) for m in body.get("master_ids") or []]
+        return svc.japan.queue_scan(ids or None, force=bool(body.get("force")))
+
+    @app.post("/api/japan/add")
+    def japan_add(body: dict = Body(...)):
+        return svc.japan.add(int(body["release_id"]), [int(r) for r in body.get("replace") or []])
+
     # --- merges -------------------------------------------------------------------------
     @app.get("/api/merges")
     def merges():

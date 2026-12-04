@@ -35,7 +35,7 @@ function showTab(name) {
   const section = name === "singles" ? "candidates" : name;
   $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${section}`));
-  ({ candidates: loadCandidates, singles: loadCandidates, wantlist: loadWantlist, merges: loadMerges, settings: loadSettings, setup: loadSetup }[name])();
+  ({ candidates: loadCandidates, singles: loadCandidates, japan: loadJapan, wantlist: loadWantlist, merges: loadMerges, settings: loadSettings, setup: loadSetup }[name])();
 }
 $$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -51,7 +51,7 @@ async function refreshStatus() {
   return s;
 }
 
-const JOB_NAMES = { lastfm: "Last.fm", discogs: "Discogs account", match: "Discogs matching", market: "Prices" };
+const JOB_NAMES = { lastfm: "Last.fm", discogs: "Discogs account", match: "Discogs matching", market: "Prices", japan: "Japanese pressings" };
 function renderJobs(jobs) {
   const now = Date.now() / 1000;
   $("#jobs").innerHTML = Object.entries(jobs)
@@ -98,7 +98,8 @@ async function poll() {
     const s = await refreshStatus().catch(() => null);
     if (!s) continue;
     wasRunning = Object.values(s.jobs).some((j) => j.running);
-    const now = ["match", "market"].map((n) => s.jobs[n]?.done ?? 0).join(",");
+    const now = ["match", "market", "japan"].map((n) => s.jobs[n]?.done ?? 0).join(",");
+    if (state.tab === "japan" && now !== progress) await loadJapan();
     if (onCandidates()) {
       if (now !== progress) await refreshCandidatesInPlace();
       else refreshPendingCards();
@@ -470,6 +471,133 @@ $("#btn-prices-prio").addEventListener("click", () => {
   const ids = (state.wantlist?.items || []).filter((w) => w.priority).map((w) => w.release_id);
   if (!ids.length) return toast("No priority items yet.");
   startJob("/api/market/refresh", { release_ids: ids });
+});
+
+// ---------------------------------------------------------------- Japanese pressings
+const JP_STATUS = {
+  available: "",
+  not_scanned: "Not checked yet.",
+  already_wanted: "A Japanese pressing is already on your wantlist.",
+  own_japanese: "You already own a Japanese pressing.",
+  none_exist: "No Japanese vinyl pressing on Discogs.",
+};
+state.jpChoice = {};
+
+async function loadJapan() {
+  const data = await run(() => api("/api/japan"));
+  if (!data) return;
+  state.japan = data;
+  renderJapan();
+}
+
+function renderJapan() {
+  const d = state.japan;
+  const avail = d.items.filter((g) => g.status === "available");
+  $("#n-japan").textContent = avail.length || "";
+  if (!d.synced_at) {
+    $("#jp-summary").textContent = "";
+    $("#jp-list").innerHTML = `<div class="empty">Click <b>Sync Discogs</b> first to load your wantlist.</div>`;
+    return;
+  }
+  const scanned = d.items.filter((g) => g.status !== "not_scanned").length;
+  $("#jp-summary").textContent =
+    `${scanned} of ${d.items.length} wantlist albums checked · ${avail.length} with a Japanese pressing you don't have` +
+    (d.no_master ? ` · ${d.no_master} wantlist item${d.no_master === 1 ? "" : "s"} not linked to an album on Discogs, so ${d.no_master === 1 ? "it" : "they"} can't be checked` : "");
+  $("#btn-jp-scan").textContent = d.to_scan ? `Scan wantlist (${d.to_scan} to check)` : "Scan wantlist";
+  $("#btn-jp-scan").disabled = !d.to_scan;
+  const q = $("#j-search").value.trim().toLowerCase();
+  const items = d.items.filter((g) =>
+    ($("#j-filter").value === "all" || g.status === "available") &&
+    (!q || `${g.artist} ${g.title}`.toLowerCase().includes(q)));
+  $("#jp-list").innerHTML = items.length ? "" : `<div class="empty">${
+    scanned ? "Nothing to show with this filter." : "Click <b>Scan wantlist</b> to look for Japanese pressings."}</div>`;
+  for (const g of items) $("#jp-list").appendChild(japanCard(g));
+}
+
+function japanCard(g) {
+  const el = document.createElement("article");
+  el.className = "cand jp";
+  const job = state.status?.jobs?.japan;
+  const queued = job?.running && (job.current === g.master_id || job.queue.includes(g.master_id));
+  const wants = g.wants.map((w) => `<li>${esc(w.format || "")}${w.year ? ` · ${w.year}` : ""}
+      ${w.is_japanese ? `<span class="badge wanted">Japanese</span>` : ""}${w.priority ? ` <span class="badge love">Priority</span>` : ""}
+      · <a href="https://www.discogs.com/release/${w.release_id}" target="_blank" rel="noopener">release</a></li>`).join("");
+  el.innerHTML = `
+    <img class="cover" alt="" ${g.thumb ? `src="${esc(g.thumb)}"` : ""}>
+    <div class="info">
+      <div class="title"><b>${esc(g.artist)}</b> – ${esc(g.title)}</div>
+      <div class="muted">On your wantlist:</div>
+      <ul class="reasons">${wants}</ul>
+      <div class="actions"><button class="link btn-rescan">${g.status === "not_scanned" ? "Check now" : "Check again"}</button>
+        <a href="https://www.discogs.com/master/${g.master_id}" target="_blank" rel="noopener">All versions</a></div>
+    </div>
+    <div class="discogs"></div>`;
+  $(".btn-rescan", el).addEventListener("click", () => startJob("/api/japan/scan", { master_ids: [g.master_id], force: true }));
+  const box = $(".discogs", el);
+  if (queued) {
+    box.innerHTML = job.current === g.master_id ? `<div><span class="spin"></span>Checking Discogs…</div>` : `<div class="queued">In the queue</div>`;
+    return el;
+  }
+  if (g.status !== "available") {
+    box.innerHTML = `<div class="muted">${JP_STATUS[g.status]}</div>` +
+      (g.japanese.length ? `<div class="muted">${g.japanese.length} Japanese pressing${g.japanese.length === 1 ? "" : "s"} on Discogs.</div>` : "");
+    return el;
+  }
+  renderJapanChoice(box, g);
+  return el;
+}
+
+function renderJapanChoice(box, g) {
+  const chosenId = state.jpChoice[g.master_id] || g.suggested;
+  const v = g.japanese.find((x) => x.release_id === chosenId) || g.japanese[0];
+  const price = (x) => x.price_checked == null ? "price not checked"
+    : x.num_for_sale ? `${money(x.lowest, x.currency)}, ${x.num_for_sale} for sale` : "none for sale";
+  const replaceable = g.wants.filter((w) => !w.is_japanese);
+  box.innerHTML = `
+    <div class="muted">${g.japanese.length} Japanese vinyl pressing${g.japanese.length === 1 ? "" : "s"}</div>
+    <select class="ver">${g.japanese.map((x) => `<option value="${x.release_id}" ${x === v ? "selected" : ""}>${esc(
+      `${x.year || "????"} · ${x.label} ${x.catno} · ${x.format} — ${price(x)}${x.release_id === g.suggested ? " ★" : ""}`)}</option>`).join("")}</select>
+    <div><b>${esc(v.format)}</b>${v.special.length ? ` <span class="badge love">${esc(v.special.join(", "))}</span>` : ""}</div>
+    <div class="muted">${esc([v.label, v.catno, v.year].filter(Boolean).join(" · "))}</div>
+    <div>${v.price_checked == null ? `<button class="link btn-price">Check price</button>`
+      : v.num_for_sale ? `<span class="price">${money(v.lowest, v.currency)}</span> lowest · ${v.num_for_sale} for sale` : "None for sale right now"}</div>
+    <div class="links">
+      <a href="${v.url}" target="_blank" rel="noopener">Release</a>
+      <a href="${v.sell_url}" target="_blank" rel="noopener">Buy</a>
+      <a href="${v.history_url}" target="_blank" rel="noopener">Sales history</a>
+    </div>
+    <div class="jp-actions">
+      <button class="btn-add">Add to wantlist</button>
+      ${replaceable.length ? `<button class="secondary btn-replace">Replace ${replaceable.length === 1 ? "current want" : `${replaceable.length} current wants`}</button>` : ""}
+    </div>`;
+  $(".ver", box).addEventListener("change", (e) => {
+    state.jpChoice[g.master_id] = Number(e.target.value);
+    renderJapanChoice(box, g);
+  });
+  $(".btn-price", box)?.addEventListener("click", () => startJob("/api/market/refresh", { release_ids: [v.release_id] }));
+  const label = `${g.artist} – ${g.title} (${v.year || "?"} Japanese ${v.format})`;
+  $(".btn-add", box).addEventListener("click", () => japanAdd(v.release_id, [], `Add ${label} to your Discogs wantlist?`));
+  $(".btn-replace", box)?.addEventListener("click", () => japanAdd(v.release_id, replaceable.map((w) => w.release_id),
+    `Add ${label} to your Discogs wantlist and remove:\n${replaceable.map((w) => `• ${w.format}${w.year ? `, ${w.year}` : ""}`).join("\n")}` +
+    (replaceable.some((w) => w.priority) ? "\n\nIts place on your priority list moves to the Japanese pressing." : "")));
+}
+
+function japanAdd(releaseId, replace, question) {
+  if (!confirm(question)) return;
+  run(async () => {
+    const r = await api("/api/japan/add", { release_id: releaseId, replace });
+    toast(r.ok ? (replace.length ? "Japanese pressing added; the old want was removed." : "Japanese pressing added to your wantlist.")
+      : `Added, but couldn't remove: ${r.errors.join("; ")}`, 6000);
+    loadJapan();
+    refreshStatus();
+  });
+}
+
+$("#j-filter").addEventListener("change", renderJapan);
+$("#j-search").addEventListener("input", renderJapan);
+$("#btn-jp-scan").addEventListener("click", () => startJob("/api/japan/scan", {}));
+$("#btn-jp-rescan").addEventListener("click", () => {
+  if (confirm("Check every wantlist album again? This can take a while for a big wantlist.")) startJob("/api/japan/scan", { force: true });
 });
 
 // ---------------------------------------------------------------- merges

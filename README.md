@@ -19,6 +19,10 @@ Candidates are matched on Discogs, showing vinyl pressings with current lowest p
 which ones to add to your Discogs wantlist. Albums already in your Discogs collection are hidden. The **Want list** tab
 lets you star a handful (default 5) as your *priority* list: the records you're actively hunting for.
 
+The **Japan** tab checks every album on your Discogs wantlist for Japanese vinyl pressings. Where one exists and you
+don't already want or own a Japanese pressing, it shows them with prices. You can add the Japanese pressing next to
+the one you want, or replace it. A replaced record's place on your priority list moves to the Japanese pressing.
+
 ## Running it
 
 You need Python 3.10 or newer ([python.org/downloads](https://www.python.org/downloads/); on Windows tick *"Add python.exe to PATH"*).

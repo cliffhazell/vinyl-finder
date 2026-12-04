@@ -163,3 +163,7 @@ nav .count { font-size: 0.75em; color: var(--muted); font-weight: 400; margin-le
 .queued { color: var(--muted); font-style: italic; }
 .spin { display: inline-block; width: 0.8em; height: 0.8em; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.1em; margin-right: 0.3rem; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Japanese pressings */
+.cand.jp { grid-template-columns: 84px 1fr 400px; }
+.jp-actions { display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap; }

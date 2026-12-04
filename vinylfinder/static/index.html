@@ -14,6 +14,7 @@
     <button data-tab="candidates" class="active">Albums <span class="count" id="n-albums"></span></button>
     <button data-tab="singles">Singles <span class="count" id="n-singles"></span></button>
     <button data-tab="wantlist">Want list</button>
+    <button data-tab="japan" title="Japanese pressings of records on your wantlist">Japan <span class="count" id="n-japan"></span></button>
     <button data-tab="merges">Merges</button>
     <button data-tab="settings">Rules</button>
     <button data-tab="setup">Setup</button>
@@ -60,6 +61,25 @@
       <thead><tr><th></th><th>Release</th><th>Format</th><th>Lowest</th><th>For sale</th><th>Added</th><th></th></tr></thead>
       <tbody></tbody>
     </table>
+  </section>
+
+  <!-- Japanese pressings -->
+  <section id="tab-japan" class="tab">
+    <p class="muted">Albums on your Discogs wantlist that have a Japanese vinyl pressing you don't already want or own.
+      Add the Japanese pressing alongside the one you want, or replace it. Discogs allows 60 requests a minute, so the
+      first scan of a big wantlist takes a while; results are kept for 30 days.</p>
+    <div class="toolbar">
+      <select id="j-filter">
+        <option value="available">Japanese pressing available</option>
+        <option value="all">All wantlist albums</option>
+      </select>
+      <input type="search" id="j-search" placeholder="Filter by artist or album">
+      <span class="spacer"></span>
+      <button id="btn-jp-rescan" class="secondary">Rescan all</button>
+      <button id="btn-jp-scan">Scan wantlist</button>
+    </div>
+    <p id="jp-summary" class="muted"></p>
+    <div id="jp-list"></div>
   </section>
 
   <!-- Merges -->
