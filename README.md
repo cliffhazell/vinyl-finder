@@ -4,13 +4,15 @@ Find forgotten favourites in your Last.fm history and match them to vinyl on Dis
 
 It reads your full scrobble history and looks for **sustained** interest, not one-off listens:
 
-- **Rule A – a track you loved:** 25+ plays of one track, spread over 4+ different months.
-- **Rule B – most of the album:** 60%+ of the album's tracks played 5+ times each, over 3+ different months (albums of 5+ tracks).
+- **Most of the album (the main rule):** 50%+ of the album's tracks played 10+ times each, over 3+ different months (albums of 5+ tracks).
+- **A single track you really love:** 60+ plays of one track over 6+ different months lists its record on its own,
+  marked *Single track*. It also ranks albums that pass the main rule higher.
 - **Forgotten boost:** ranked higher if your busiest year with it was 3+ years ago and you've barely played it in the last 12 months.
 - **Clearly loved:** 80%+ of tracks played 10+ times (or 150+ total plays) → suggests a special pressing.
 
 Only plays inside the time window (default: last 10 years) count. Every number above is editable in the **Rules** tab.
 
+Each candidate shows the album's tracklist in order, with a bar per track for how often you played it.
 Candidates are matched on Discogs, showing vinyl pressings with current lowest price and copies for sale. You pick
 which ones to add to your Discogs wantlist. Albums already in your Discogs collection are hidden. The **Want list** tab
 lets you star a handful (default 5) as your *priority* list: the records you're actively hunting for.
