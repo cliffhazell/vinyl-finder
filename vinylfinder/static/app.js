@@ -29,11 +29,13 @@ async function run(fn) {
 const money = (v, cur) => (v == null ? "–" : `${Math.round(v).toLocaleString("sv-SE")} ${cur || ""}`.trim());
 
 // ---------------------------------------------------------------- tabs
+// Albums and Singles share one view; the tab only changes which candidates show.
 function showTab(name) {
   state.tab = name;
+  const section = name === "singles" ? "candidates" : name;
   $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
-  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
-  ({ candidates: loadCandidates, wantlist: loadWantlist, merges: loadMerges, settings: loadSettings, setup: loadSetup }[name])();
+  $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${section}`));
+  ({ candidates: loadCandidates, singles: loadCandidates, wantlist: loadWantlist, merges: loadMerges, settings: loadSettings, setup: loadSetup }[name])();
 }
 $$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -92,6 +94,8 @@ async function loadCandidates() {
   if (!data) return;
   state.candidates = data.items;
   state.settings = data.settings;
+  $("#n-albums").textContent = data.items.filter((c) => !c.single_track).length || "";
+  $("#n-singles").textContent = data.items.filter((c) => c.single_track).length || "";
   renderCandidates();
 }
 
@@ -99,9 +103,7 @@ function filteredCandidates() {
   const q = $("#f-search").value.trim().toLowerCase();
   return state.candidates.filter((c) => {
     if ($("#f-forgotten").checked && !c.forgotten) return false;
-    const kind = $("#f-kind").value;
-    if (kind === "album" && c.single_track) return false;
-    if (kind === "single" && !c.single_track) return false;
+    if ((state.tab === "singles") !== Boolean(c.single_track)) return false;
     if (!$("#f-wanted").checked && c.wanted) return false;
     if (q && !`${c.artist} ${c.title}`.toLowerCase().includes(q)) return false;
     return true;
@@ -117,10 +119,15 @@ function renderCandidates() {
     $("#cand-summary").textContent = "";
     return;
   }
+  const singles = state.tab === "singles";
   const matched = items.filter((c) => c.discogs).length;
-  $("#cand-summary").textContent = `${items.length} candidates · ${matched} checked on Discogs · ranked by coverage, plays and how "forgotten" they are`;
+  $("#cand-summary").textContent = singles
+    ? `${items.length} record${items.length === 1 ? "" : "s"} with a single track you played ${state.settings?.track_min_plays ?? 60}+ times, but not most of the album · ${matched} checked on Discogs`
+    : `${items.length} album${items.length === 1 ? "" : "s"} · ${matched} checked on Discogs · ranked by coverage, plays and how "forgotten" they are`;
   list.innerHTML = "";
-  if (!items.length) list.innerHTML = `<div class="empty">Nothing matches these rules. Try loosening them in the <b>Rules</b> tab.</div>`;
+  if (!items.length) list.innerHTML = `<div class="empty">${singles && state.settings && !state.settings.track_rule_alone
+      ? "Singles are switched off. Turn them on in the <b>Rules</b> tab."
+      : "Nothing matches these rules. Try changing them in the <b>Rules</b> tab."}</div>`;
   for (const c of items) list.appendChild(candidateCard(c));
   updateSelectedButton();
 }
@@ -135,8 +142,7 @@ function candidateCard(c) {
   if (c.forgotten) badges.push(`<span class="badge forgot">Forgotten</span>`);
   if (c.love) badges.push(`<span class="badge love">Clearly loved</span>`);
   if (c.album_rule) badges.push(`<span class="badge">Most of the album</span>`);
-  if (c.single_track) badges.push(`<span class="badge single">Single track</span>`);
-  else if (c.track_rule) badges.push(`<span class="badge">Loved track</span>`);
+  if (c.track_rule && !c.single_track) badges.push(`<span class="badge">Loved track</span>`);
   if (c.wanted) badges.push(`<span class="badge wanted">In wantlist</span>`);
   if (c.owned) badges.push(`<span class="badge wanted">Owned</span>`);
   if (c.dismissed) badges.push(`<span class="badge">Dismissed</span>`);
@@ -306,8 +312,13 @@ $("#btn-add-selected").addEventListener("click", () =>
     refreshStatus();
   })
 );
-$("#btn-match-top").addEventListener("click", () => startJob("/api/match", { top: 20 }));
-["#f-forgotten", "#f-wanted", "#f-kind"].forEach((s) => $(s).addEventListener("change", renderCandidates));
+// Matches the top 20 not yet checked, from the tab you're on.
+$("#btn-match-top").addEventListener("click", () => {
+  const ids = filteredCandidates().filter((c) => !c.discogs).slice(0, 20).map((c) => c.id);
+  if (!ids.length) return toast("Everything shown here has already been checked on Discogs.");
+  startJob("/api/match", { ids });
+});
+["#f-forgotten", "#f-wanted"].forEach((s) => $(s).addEventListener("change", renderCandidates));
 $("#f-hidden").addEventListener("change", loadCandidates);
 $("#f-search").addEventListener("input", renderCandidates);
 

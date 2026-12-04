@@ -47,7 +47,7 @@ def seed(db: DB, now: float | None = None) -> int:
         plays("Mira Solano", "Northbound", t, rnd.randint(8, 16), _ts(2019, 2), _ts(2020, 11))
 
     # 3. One track loved for years (not enough on its own by default); its remix is a different recording.
-    plays("Kestrel Union", "Halcyon Static", "Halcyon Static", 48, _ts(2017, 6), _ts(2020, 9))
+    plays("Kestrel Union", "Halcyon Static", "Halcyon Static", 70, _ts(2017, 6), _ts(2020, 9))
     plays("Kestrel Union", "Halcyon Static (Remixes)", "Halcyon Static (Night Drive Remix)", 20,
           _ts(2018, 1), _ts(2018, 12))
     plays("Kestrel Union", "Halcyon Static", "Second Sun", 3, _ts(2018, 1), _ts(2019, 1))

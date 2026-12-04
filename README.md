@@ -6,7 +6,7 @@ It reads your full scrobble history and looks for **sustained** interest, not on
 
 - **Most of the album (the main rule):** 50%+ of the album's tracks played 10+ times each, over 3+ different months (albums of 5+ tracks).
 - **A single track you really love:** 60+ plays of one track over 6+ different months lists its record on its own,
-  marked *Single track*. It also ranks albums that pass the main rule higher.
+  in a separate **Singles** tab. It also ranks albums that pass the main rule higher.
 - **Forgotten boost:** ranked higher if your busiest year with it was 3+ years ago and you've barely played it in the last 12 months.
 - **Clearly loved:** 80%+ of tracks played 10+ times (or 150+ total plays) → suggests a special pressing.
 

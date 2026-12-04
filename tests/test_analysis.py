@@ -22,7 +22,7 @@ def run(db, **overrides):
 
 def test_default_rules(db):
     found = run(db)
-    assert set(found) == {"Glass Weather", "Northbound", "Signal Fires"}
+    assert set(found) == {"Glass Weather", "Northbound", "Signal Fires", "Halcyon Static"}
     gw = found["Glass Weather"]
     assert gw["album_rule"] and gw["forgotten"] and gw["love"]
     assert gw["tracks_qualifying"] == 10 and gw["tracks_total"] == 10  # demo outtake not counted
@@ -31,10 +31,10 @@ def test_default_rules(db):
 
 
 def test_single_track_needs_a_high_bar(db):
-    assert "Halcyon Static" not in run(db)          # 48 plays < 60
-    hs = run(db, track_min_plays=40)["Halcyon Static"]
+    hs = run(db)["Halcyon Static"]                   # 70 plays >= 60
     assert hs["single_track"] and hs["track_rule"] and not hs["album_rule"]
-    assert "Halcyon Static" not in run(db, track_min_plays=40, track_rule_alone=False)
+    assert "Halcyon Static" not in run(db, track_min_plays=71)
+    assert "Halcyon Static" not in run(db, track_rule_alone=False)
 
 
 def test_tracklist_in_album_order_with_unplayed(db):
@@ -51,7 +51,7 @@ def test_tracklist_in_album_order_with_unplayed(db):
 
 
 def test_tracklist_without_known_list(db):
-    hs = run(db, track_min_plays=40)["Halcyon Static"]
+    hs = run(db)["Halcyon Static"]
     assert hs["tracklist_status"] == "not_checked"
     assert [t["title"] for t in hs["tracklist"]] == ["Halcyon Static", "Second Sun"]
 
@@ -87,8 +87,7 @@ def test_window_excludes_old_plays(db):
 
 def test_thresholds_are_live(db):
     assert "Northbound" not in run(db, album_min_track_pct=95)
-    assert "Halcyon Static" in run(db, track_min_plays=48)
-    assert "Halcyon Static" not in run(db, track_min_plays=49)
+    assert "Halcyon Static" in run(db, track_min_plays=70)
 
 
 def test_separate_override(db):
