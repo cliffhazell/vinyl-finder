@@ -80,12 +80,12 @@ def create_app(service: Service | None = None) -> FastAPI:
         ids = body.get("ids") or []
         if not ids and body.get("top"):
             ids = [c["id"] for c in svc.candidates() if not c["discogs"]][: int(body["top"])]
-        return start("match", svc.match_many, ids)
+        return svc.queue_match(ids)
 
     @app.post("/api/market/refresh")
     def market(body: dict = Body(...)):
         svc.discogs()
-        return start("market", svc.refresh_market, [int(r) for r in body.get("release_ids", [])])
+        return svc.queue_market([int(r) for r in body.get("release_ids", [])])
 
     # --- candidates ---------------------------------------------------------------
     @app.get("/api/candidates")

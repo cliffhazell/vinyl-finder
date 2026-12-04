@@ -58,7 +58,17 @@ function renderJobs(jobs) {
     .filter(([, j]) => j.running || j.error || now - (j.finished || 0) < 8)
     .map(([name, j]) => {
       const pct = j.total ? Math.min(100, (100 * j.done) / j.total) : j.running ? 5 : 100;
-      return `<div class="job ${j.error ? "error" : ""}"><b>${JOB_NAMES[name] || name}:</b> ${esc(j.error || j.message)}
+      let text = esc(j.error || j.message);
+      let bad = Boolean(j.error);
+      if ("queue" in j) {  // queued work: Discogs matching, prices
+        const waiting = j.queue.length;
+        const failed = j.failed ? ` · ${j.failed} failed (${esc(j.error)})` : "";
+        text = j.running
+          ? `${esc(j.message)} · ${Math.min(j.done + 1, j.total)} of ${j.total}${waiting ? ` · ${waiting} waiting` : ""}${failed}`
+          : `Finished ${j.done - (j.failed || 0)} of ${j.total}${failed}`;
+        bad = !j.running && j.failed > 0;
+      }
+      return `<div class="job ${bad ? "error" : ""}"><b>${JOB_NAMES[name] || name}:</b> ${text}
         ${j.running ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ""}</div>`;
     })
     .join("");
@@ -66,23 +76,65 @@ function renderJobs(jobs) {
 
 async function startJob(path, body = {}) {
   await run(async () => {
-    await api(path, body);
+    const r = await api(path, body);
+    if (r && r.started === false) toast(r.added ? `Added to the queue (${r.waiting} waiting)` : "Already in the queue");
+    await refreshStatus();
+    refreshPendingCards();
     poll();
   });
 }
 
+const onCandidates = () => state.tab === "candidates" || state.tab === "singles";
+
+// While jobs run: keep the progress bar current, show results card by card as
+// each Discogs match finishes, and refresh the current tab when everything is done.
 async function poll() {
   if (state.polling) return;
   state.polling = true;
   let wasRunning = true;
+  let progress = "";
   while (wasRunning) {
     await new Promise((r) => setTimeout(r, 1200));
     const s = await refreshStatus().catch(() => null);
-    wasRunning = s && Object.values(s.jobs).some((j) => j.running);
+    if (!s) continue;
+    wasRunning = Object.values(s.jobs).some((j) => j.running);
+    const now = ["match", "market"].map((n) => s.jobs[n]?.done ?? 0).join(",");
+    if (onCandidates()) {
+      if (now !== progress) await refreshCandidatesInPlace();
+      else refreshPendingCards();
+    }
+    progress = now;
   }
   state.polling = false;
-  showTab(state.tab);
+  if (onCandidates()) await refreshCandidatesInPlace();
+  else showTab(state.tab);
   setTimeout(refreshStatus, 9000);
+}
+
+// Re-render only the cards whose Discogs data changed, so open tracklists and
+// scroll position stay put.
+async function refreshCandidatesInPlace() {
+  const data = await api(`/api/candidates?show_hidden=${$("#f-hidden").checked}`).catch(() => null);
+  if (!data) return;
+  const fresh = new Map(data.items.map((c) => [c.id, c]));
+  const sig = (c) => JSON.stringify([c.discogs, c.market, c.chosen_release_id, c.tracklist_status, c.wanted]);
+  const old = new Map(state.candidates.map((c) => [c.id, c]));
+  state.candidates = data.items;
+  state.settings = data.settings;
+  for (const el of $$("#cand-list .cand")) {
+    const c = fresh.get(el.dataset.id);
+    if (c && sig(c) !== sig(old.get(c.id) || {})) el.replaceWith(candidateCard(c));
+  }
+  renderSummary(filteredCandidates());
+  refreshPendingCards();
+}
+
+function refreshPendingCards() {
+  for (const c of state.candidates) {
+    if (c.discogs) continue;
+    const box = $(`#cand-list .cand[data-id="${CSS.escape(c.id)}"] .discogs`);
+    if (box) renderDiscogs(box, c);
+  }
 }
 
 $("#btn-sync-lastfm").addEventListener("click", () => startJob("/api/sync/lastfm"));
@@ -94,8 +146,6 @@ async function loadCandidates() {
   if (!data) return;
   state.candidates = data.items;
   state.settings = data.settings;
-  $("#n-albums").textContent = data.items.filter((c) => !c.single_track).length || "";
-  $("#n-singles").textContent = data.items.filter((c) => c.single_track).length || "";
   renderCandidates();
 }
 
@@ -119,17 +169,24 @@ function renderCandidates() {
     $("#cand-summary").textContent = "";
     return;
   }
+  renderSummary(items);
   const singles = state.tab === "singles";
-  const matched = items.filter((c) => c.discogs).length;
-  $("#cand-summary").textContent = singles
-    ? `${items.length} record${items.length === 1 ? "" : "s"} with a single track you played ${state.settings?.track_min_plays ?? 60}+ times, but not most of the album · ${matched} checked on Discogs`
-    : `${items.length} album${items.length === 1 ? "" : "s"} · ${matched} checked on Discogs · ranked by coverage, plays and how "forgotten" they are`;
   list.innerHTML = "";
   if (!items.length) list.innerHTML = `<div class="empty">${singles && state.settings && !state.settings.track_rule_alone
       ? "Singles are switched off. Turn them on in the <b>Rules</b> tab."
       : "Nothing matches these rules. Try changing them in the <b>Rules</b> tab."}</div>`;
   for (const c of items) list.appendChild(candidateCard(c));
   updateSelectedButton();
+}
+
+function renderSummary(items) {
+  const singles = state.tab === "singles";
+  const matched = items.filter((c) => c.discogs).length;
+  $("#n-albums").textContent = state.candidates.filter((c) => !c.single_track).length || "";
+  $("#n-singles").textContent = state.candidates.filter((c) => c.single_track).length || "";
+  $("#cand-summary").textContent = singles
+    ? `${items.length} record${items.length === 1 ? "" : "s"} with a single track you played ${state.settings?.track_min_plays ?? 60}+ times, but not most of the album · ${matched} checked on Discogs`
+    : `${items.length} album${items.length === 1 ? "" : "s"} · ${matched} checked on Discogs · ranked by coverage, plays and how "forgotten" they are`;
 }
 
 function candidateCard(c) {
@@ -157,6 +214,7 @@ function candidateCard(c) {
   $(".stats", el).textContent =
     `${c.window_plays} plays in window · ${c.all_time_plays} all time · peak ${c.peak_year} · last played ${c.last_played}` + tl;
   $(".strip", el).innerHTML = trackStrip(c);
+  $(".history", el).innerHTML = historyChart(c);
 
   $(".btn-tracks", el).addEventListener("click", () => toggleTracks(c, el));
   const dis = $(".btn-dismiss", el);
@@ -196,6 +254,16 @@ function renderDiscogs(box, c) {
   const d = c.discogs;
   const search = `https://www.discogs.com/search/?q=${encodeURIComponent(`${c.artist} ${c.title}`)}&type=all&format_exact=Vinyl`;
   if (!d) {
+    const job = state.status?.jobs?.match;
+    if (job?.running && job.current === c.id) {
+      box.innerHTML = `<div><span class="spin"></span>Checking Discogs…</div>`;
+      return;
+    }
+    const pos = job?.running ? job.queue.indexOf(c.id) : -1;
+    if (pos >= 0) {
+      box.innerHTML = `<div class="queued">${pos ? `In the Discogs queue · ${pos} ahead of it` : "Next in the Discogs queue"}</div>`;
+      return;
+    }
     box.innerHTML = `<div class="muted">Not checked on Discogs yet.</div><button class="secondary btn-find">Find on Discogs</button>`;
     $(".btn-find", box).addEventListener("click", () => startJob("/api/match", { ids: [c.id] }));
     return;
@@ -263,6 +331,23 @@ function trackStrip(c) {
       ? `Played <b>${c.tracks_played}</b> of ${official.length} tracks · <b>${hit}</b> with ${rule}+ plays`
       : `${tracks.length} tracks played · <b>${hit}</b> with ${rule}+ plays`} · <span title="Bars reaching the dashed line count toward 'most of the album'">dashed line = ${rule} plays</span></div>
     <div class="bars" style="--rule:${(rule / max) * 100}%">${bars}</div>`;
+}
+
+// Plays per month, quarter or year since the album first appeared in your history.
+// Periods before the rules' time window are grey.
+function historyChart(c) {
+  const h = c.history;
+  if (!h || !h.bins.length) return "";
+  const max = Math.max(1, ...h.bins.map((b) => b[1]));
+  const per = { month: "month", quarter: "quarter", year: "year" }[h.unit];
+  const bars = h.bins.map(([label, n, inWindow]) => {
+    const pct = n ? Math.max(4, (n / max) * 100) : 0;
+    const cls = !n ? "zero" : inWindow ? "hit" : "out";
+    return `<div class="tb ${cls}" data-tip="${esc(`${label}: ${n} play${n === 1 ? "" : "s"}${inWindow ? "" : " (before the time window)"}`)}"><i style="height:${pct}%"></i></div>`;
+  }).join("");
+  return `<div class="strip-head muted">Listening history · plays per ${per}</div>
+    <div class="bars">${bars}</div>
+    <div class="axis"><span>${esc(h.bins[0][0])}</span><span>now</span></div>`;
 }
 
 const tip = $("#tip");

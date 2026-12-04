@@ -313,6 +313,7 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
                 "tracks_estimated": estimated,
                 "tracklist_status": "found" if known_count else ("not_found" if alb.id in album_info else "not_checked"),
                 "tracklist": tracklist,
+                "history": _history(alb, start, now),
                 "tracks_played": sum(1 for t in tracklist if t["plays"] and not t["extra"]),
                 "single_track": track_rule and not album_rule,
                 "tracks_qualifying": qualifying,
@@ -332,6 +333,42 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
         )
     results.sort(key=lambda r: -r["score"])
     return results
+
+
+def _history(alb: Album, window_start: int, now: float) -> dict:
+    """Plays over time, from the album's first play until now.
+
+    Bucket size follows how long it has been in your history: months for up to
+    3 years, quarters for up to 8 years, years beyond that.
+    """
+    first = time.gmtime(min(ts for ts, _ in alb.plays))
+    last = time.gmtime(now)
+    span = (last.tm_year - first.tm_year) * 12 + last.tm_mon - first.tm_mon + 1
+    unit = "month" if span <= 36 else "quarter" if span <= 96 else "year"
+
+    def key(t):
+        if unit == "month":
+            return (t.tm_year, t.tm_mon)
+        if unit == "quarter":
+            return (t.tm_year, (t.tm_mon - 1) // 3 + 1)
+        return (t.tm_year, 1)
+
+    def step(k):
+        y, p = k
+        per_year = {"month": 12, "quarter": 4, "year": 1}[unit]
+        return (y + 1, 1) if p >= per_year else (y, p + 1)
+
+    def label(k):
+        y, p = k
+        return {"month": f"{y}-{p:02d}", "quarter": f"{y} Q{p}", "year": str(y)}[unit]
+
+    counts = Counter(key(time.gmtime(ts)) for ts, _ in alb.plays)
+    win_key = key(time.gmtime(max(window_start, 0)))
+    bins, k, end = [], key(first), key(last)
+    while k <= end:
+        bins.append([label(k), counts.get(k, 0), k >= win_key])
+        k = step(k)
+    return {"unit": unit, "bins": bins}
 
 
 def _tracklist(index: Index, alb: Album, counts: Counter, info: dict, official: set) -> list[dict]:

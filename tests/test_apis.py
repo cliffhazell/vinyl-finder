@@ -133,3 +133,41 @@ def test_priority_limit(tmp_path):
 
 def test_choose_none_for_sale():
     assert choose([{"num_for_sale": 0, "lowest": None, "year": 2020, "special": []}], love=False) is None
+
+
+def test_queue_adds_to_running_job():
+    import threading
+    from vinylfinder.service import Jobs
+    jobs, gate, seen = Jobs(), threading.Event(), []
+
+    def worker(item, st):
+        gate.wait(2)
+        seen.append(item)
+
+    first = jobs.enqueue("match", ["a", "b"], worker)
+    second = jobs.enqueue("match", ["b", "c"], worker)   # b already queued
+    assert first["started"] and not second["started"] and second["added"] == 1
+    gate.set()
+    for _ in range(100):
+        if not jobs.state["match"]["running"]:
+            break
+        threading.Event().wait(0.02)
+    assert seen == ["a", "b", "c"] and jobs.state["match"]["done"] == 3
+
+
+def test_queue_survives_a_failing_item():
+    import threading
+    from vinylfinder.service import Jobs
+    jobs, seen = Jobs(), []
+
+    def worker(item, st):
+        if item == "bad":
+            raise RuntimeError("boom")
+        seen.append(item)
+
+    jobs.enqueue("m", ["bad", "ok"], worker)
+    for _ in range(100):
+        if not jobs.state["m"]["running"]:
+            break
+        threading.Event().wait(0.02)
+    assert seen == ["ok"] and jobs.state["m"]["failed"] == 1

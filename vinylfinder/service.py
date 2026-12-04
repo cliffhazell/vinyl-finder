@@ -18,11 +18,52 @@ MARKET_TTL = 24 * 3600
 
 
 class Jobs:
-    """At most one run per job name; progress is polled by the UI."""
+    """Background work, polled by the UI.
+
+    start(): one run per name at a time (syncs).
+    enqueue(): a work queue per name; items added while it runs join the queue.
+    """
 
     def __init__(self):
         self._lock = threading.Lock()
         self.state: dict = {}
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return json.loads(json.dumps(self.state, default=str))
+
+    def enqueue(self, name: str, items: list, worker) -> dict:
+        """worker(item, state) handles one item. Returns how many were added and queue length."""
+        with self._lock:
+            st = self.state.get(name)
+            if st and st.get("running") and "queue" in st:
+                new = [i for i in dict.fromkeys(items) if i not in st["queue"] and i != st.get("current")]
+                st["queue"].extend(new)
+                st["total"] += len(new)
+                return {"added": len(new), "waiting": len(st["queue"]), "started": False}
+            todo = list(dict.fromkeys(items))
+            st = self.state[name] = {"running": True, "done": 0, "total": len(todo), "queue": todo, "current": None,
+                                     "message": "Starting…", "error": None, "failed": 0, "started": time.time()}
+
+        def run():
+            while True:
+                with self._lock:
+                    if not st["queue"]:
+                        st.update(running=False, current=None, finished=time.time())
+                        return
+                    item = st["current"] = st["queue"].pop(0)
+                try:
+                    worker(item, st)
+                except Exception as exc:  # one bad item shouldn't stop the queue
+                    traceback.print_exc()
+                    st["failed"] += 1
+                    st["error"] = str(exc)
+                with self._lock:
+                    st["done"] += 1
+
+        result = {"added": len(todo), "waiting": len(todo), "started": True}  # before the worker pops
+        threading.Thread(target=run, daemon=True).start()
+        return result
 
     def start(self, name: str, fn, *args) -> bool:
         with self._lock:
@@ -265,21 +306,28 @@ class Service:
         if names:
             analysis.store_tracklist(self.db, cand["artist_n"], cand["album_n"], names, "Discogs")
 
-    def match_many(self, job: dict, ids: list[str]):
+    def queue_match(self, ids: list[str]) -> dict:
+        """Match albums on Discogs one at a time; more can be added while it runs."""
         dc = self.discogs()
-        cands = {c["id"]: c for c in self.candidates(include_hidden=True)}
-        todo = [cands[i] for i in ids if i in cands]
-        job.update(done=0, total=len(todo))
-        for i, cand in enumerate(todo, 1):
-            job["message"] = f"Discogs {i}/{len(todo)}: {cand['artist']} – {cand['title']}"
+        cache: dict = {}
+
+        def worker(album_id, st):
+            if album_id not in cache:  # candidates can change between items (new rules, syncs)
+                cache.clear()
+                cache.update({c["id"]: c for c in self.candidates(include_hidden=True)})
+            cand = cache.get(album_id)
+            if not cand:
+                return
+            st["message"] = f"{cand['artist']} – {cand['title']}"
             data = self.match_album(dc, cand)
             self.db.x(
                 "INSERT INTO discogs_match(artist_n, album_n, data_json, fetched_at) VALUES (?,?,?,?) "
                 "ON CONFLICT(artist_n, album_n) DO UPDATE SET data_json=excluded.data_json, fetched_at=excluded.fetched_at",
                 (cand["artist_n"], cand["album_n"], json.dumps(data), int(time.time())),
             )
-            job["done"] = i
-        job["message"] = f"Matched {len(todo)} albums on Discogs."
+            st["last_done"] = album_id
+
+        return self.jobs.enqueue("match", ids, worker)
 
     # --- Candidate list ----------------------------------------------------------
     def candidates(self, include_hidden: bool = False) -> list[dict]:
@@ -348,14 +396,14 @@ class Service:
             self.db.x("DELETE FROM priority WHERE release_id=?", (release_id,))
         return {"ok": True}
 
-    def refresh_market(self, job: dict, release_ids: list[int]):
+    def queue_market(self, release_ids: list[int]) -> dict:
         dc = self.discogs()
-        job.update(done=0, total=len(release_ids))
-        for i, rid in enumerate(release_ids, 1):
-            job["message"] = f"Prices {i}/{len(release_ids)}"
+
+        def worker(rid, st):
+            st["message"] = f"Release {rid}"
             self.market(dc, rid, max_age=3600)
-            job["done"] = i
-        job["message"] = "Prices updated."
+
+        return self.jobs.enqueue("market", release_ids, worker)
 
     # --- Overrides -----------------------------------------------------------------
     def set_override(self, kind: str, artist_n: str, raw_name: str, target: str | None):
@@ -383,5 +431,5 @@ class Service:
             "wants": self.db.one("SELECT COUNT(*) n FROM discogs_wants")["n"],
             "discogs_synced_at": self.db.get("discogs_synced_at"),
             "credentials": self.creds.public(),
-            "jobs": self.jobs.state,
+            "jobs": self.jobs.snapshot(),
         }

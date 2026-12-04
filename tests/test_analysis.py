@@ -94,3 +94,20 @@ def test_separate_override(db):
     db.x("INSERT INTO overrides VALUES ('album', 'the lantern hours', 'glass weather 2021 remaster', 'glass weather 2021 remaster')")
     idx = analysis.build_index(db)
     assert len(idx.album_variants["the lantern hours||glass weather"]) == 2
+
+
+def test_history_bucket_size_follows_span(db):
+    found = run(db)
+    gw = found["Glass Weather"]["history"]      # first play 2017 -> quarters or years
+    assert gw["unit"] in ("quarter", "year")
+    assert sum(b[1] for b in gw["bins"]) == found["Glass Weather"]["all_time_plays"]
+    sf = found["Signal Fires"]["history"]       # played within the last year -> months
+    assert sf["unit"] == "month" and len(sf["bins"]) <= 13
+    assert all(b[2] for b in sf["bins"])         # all inside the 10-year window
+
+
+def test_history_marks_window(db):
+    alb = analysis.build_index(db).albums["the lantern hours||glass weather"]
+    h = analysis._history(alb, analysis.window_bounds({**DEFAULT_SETTINGS, "window_start": "2019-01-01"})[0], time.time())
+    flags = [b[2] for b in h["bins"]]
+    assert not flags[0] and flags[-1] and flags == sorted(flags)

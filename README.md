@@ -13,6 +13,8 @@ It reads your full scrobble history and looks for **sustained** interest, not on
 Only plays inside the time window (default: last 10 years) count. Every number above is editable in the **Rules** tab.
 
 Each candidate shows the album's tracklist in order, with a bar per track for how often you played it.
+Next to it, a listening-history chart shows plays per month, quarter or year (depending on how long the
+album has been in your history), so you can see when you loved it and when it went quiet.
 Candidates are matched on Discogs, showing vinyl pressings with current lowest price and copies for sale. You pick
 which ones to add to your Discogs wantlist. Albums already in your Discogs collection are hidden. The **Want list** tab
 lets you star a handful (default 5) as your *priority* list: the records you're actively hunting for.
@@ -79,7 +81,8 @@ You can choose any other vinyl version from the dropdown.
 
 **Prices:** the Discogs API gives the current lowest price and number for sale (in SEK by default). It does **not**
 expose sales history, so each release has a *Sales history* link to its page on discogs.com. Discogs allows 60 API
-requests a minute, so matching takes a few seconds per album. Prices are cached for 24 hours.
+requests a minute, so matching takes a few seconds per album. Clicking *Find on Discogs* on more albums while one is running adds
+them to a queue; progress stays visible at the top of the page. Prices are cached for 24 hours.
 
 ## Development
 
