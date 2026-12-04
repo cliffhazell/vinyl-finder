@@ -91,6 +91,7 @@ async function loadCandidates() {
   const data = await run(() => api(`/api/candidates?show_hidden=${$("#f-hidden").checked}`));
   if (!data) return;
   state.candidates = data.items;
+  state.settings = data.settings;
   renderCandidates();
 }
 
@@ -98,6 +99,9 @@ function filteredCandidates() {
   const q = $("#f-search").value.trim().toLowerCase();
   return state.candidates.filter((c) => {
     if ($("#f-forgotten").checked && !c.forgotten) return false;
+    const kind = $("#f-kind").value;
+    if (kind === "album" && c.single_track) return false;
+    if (kind === "single" && !c.single_track) return false;
     if (!$("#f-wanted").checked && c.wanted) return false;
     if (q && !`${c.artist} ${c.title}`.toLowerCase().includes(q)) return false;
     return true;
@@ -131,16 +135,22 @@ function candidateCard(c) {
   if (c.forgotten) badges.push(`<span class="badge forgot">Forgotten</span>`);
   if (c.love) badges.push(`<span class="badge love">Clearly loved</span>`);
   if (c.album_rule) badges.push(`<span class="badge">Most of the album</span>`);
-  if (c.track_rule) badges.push(`<span class="badge">Loved track</span>`);
+  if (c.single_track) badges.push(`<span class="badge single">Single track</span>`);
+  else if (c.track_rule) badges.push(`<span class="badge">Loved track</span>`);
   if (c.wanted) badges.push(`<span class="badge wanted">In wantlist</span>`);
   if (c.owned) badges.push(`<span class="badge wanted">Owned</span>`);
   if (c.dismissed) badges.push(`<span class="badge">Dismissed</span>`);
   if (c.variants.length > 1) badges.push(`<span class="badge" title="${esc(c.variants.join("\n"))}">${c.variants.length} editions merged</span>`);
   $(".badges", el).innerHTML = badges.join("");
   $(".reasons", el).innerHTML = c.reasons.map((r) => `<li>${esc(r)}</li>`).join("");
+  const tl = {
+    found: "",
+    not_checked: " · tracklist not looked up yet (Sync Last.fm, or Find on Discogs)",
+    not_found: " · no tracklist on Last.fm or Discogs, so only played tracks are shown",
+  }[c.tracklist_status];
   $(".stats", el).textContent =
-    `${c.window_plays} plays in window · ${c.all_time_plays} all time · peak ${c.peak_year} · last played ${c.last_played}` +
-    (c.tracks_estimated ? " · track count estimated (tracklist not found)" : "");
+    `${c.window_plays} plays in window · ${c.all_time_plays} all time · peak ${c.peak_year} · last played ${c.last_played}` + tl;
+  $(".strip", el).innerHTML = trackStrip(c);
 
   $(".btn-tracks", el).addEventListener("click", () => toggleTracks(c, el));
   const dis = $(".btn-dismiss", el);
@@ -227,14 +237,52 @@ function renderDiscogs(box, c) {
   $(".btn-price", box)?.addEventListener("click", () => startJob("/api/market/refresh", { release_ids: [chosen.release_id] }));
 }
 
-async function toggleTracks(c, el) {
+// One bar per track, in album order. Bars at or above the "most of the album"
+// threshold are solid; below it, a light tint; unplayed tracks are a short stub.
+function trackStrip(c) {
+  const rule = state.settings?.album_min_track_plays ?? 10;
+  const tracks = c.tracklist || [];
+  if (!tracks.length) return "";
+  const max = Math.max(rule * 1.5, ...tracks.map((t) => t.plays));
+  const official = tracks.filter((t) => !t.extra);
+  const hit = official.filter((t) => t.plays >= rule).length;
+  const bars = tracks.map((t, i) => {
+    const h = t.plays ? Math.max(3, (t.plays / max) * 100) : 0;
+    const cls = !t.plays ? "zero" : t.plays >= rule ? "hit" : "low";
+    const tip = `${t.extra ? "Not on the album tracklist" : `Track ${i + 1}`}: ${t.title}\n${t.plays} plays in window · ${t.all_time} all time`;
+    return `<div class="tb ${cls} ${t.extra ? "extra" : ""}" data-tip="${esc(tip)}"><i style="height:${h}%"></i></div>`;
+  }).join("");
+  const known = c.tracklist_status === "found";
+  return `<div class="strip-head muted">${known
+      ? `Played <b>${c.tracks_played}</b> of ${official.length} tracks · <b>${hit}</b> with ${rule}+ plays`
+      : `${tracks.length} tracks played · <b>${hit}</b> with ${rule}+ plays`} · <span title="Bars reaching the dashed line count toward 'most of the album'">dashed line = ${rule} plays</span></div>
+    <div class="bars" style="--rule:${(rule / max) * 100}%">${bars}</div>`;
+}
+
+const tip = $("#tip");
+document.addEventListener("mouseover", (e) => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) return (tip.hidden = true);
+  tip.textContent = t.dataset.tip;
+  tip.hidden = false;
+});
+document.addEventListener("mousemove", (e) => {
+  if (tip.hidden) return;
+  tip.style.left = `${Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)}px`;
+  tip.style.top = `${e.clientY + 16}px`;
+});
+
+function toggleTracks(c, el) {
   const box = $(".tracks", el);
   if (!box.hidden) return (box.hidden = true);
-  const d = await run(() => api(`/api/album?id=${encodeURIComponent(c.id)}`));
-  if (!d) return;
-  box.innerHTML = `<table><thead><tr><th>Track</th><th>In window</th><th>Months</th><th>All time</th></tr></thead><tbody>
-    ${d.tracks.map((t) => `<tr><td title="${esc(t.variants.join("\n"))}">${esc(t.title)}${t.variants.length > 1 ? ` <span class="muted">(${t.variants.length} names merged)</span>` : ""}</td>
-      <td>${t.window_plays}</td><td>${t.months}</td><td>${t.all_time_plays}</td></tr>`).join("")}
+  const rule = state.settings?.album_min_track_plays ?? 10;
+  const max = Math.max(1, ...c.tracklist.map((t) => t.plays));
+  box.innerHTML = `<table><thead><tr><th>#</th><th>Track</th><th>Plays in window</th><th>All time</th></tr></thead><tbody>
+    ${c.tracklist.map((t, i) => `<tr class="${t.extra ? "muted" : ""}">
+      <td>${t.extra ? "" : i + 1}</td>
+      <td>${esc(t.title)}${t.extra ? " <span class=\"muted\">(not on album tracklist)</span>" : ""}</td>
+      <td><span class="hbar ${t.plays >= rule ? "hit" : "low"}" style="width:${(t.plays / max) * 120}px"></span> ${t.plays}</td>
+      <td>${t.all_time}</td></tr>`).join("")}
     </tbody></table>`;
   box.hidden = false;
 }
@@ -259,7 +307,7 @@ $("#btn-add-selected").addEventListener("click", () =>
   })
 );
 $("#btn-match-top").addEventListener("click", () => startJob("/api/match", { top: 20 }));
-["#f-forgotten", "#f-wanted"].forEach((s) => $(s).addEventListener("change", renderCandidates));
+["#f-forgotten", "#f-wanted", "#f-kind"].forEach((s) => $(s).addEventListener("change", renderCandidates));
 $("#f-hidden").addEventListener("change", loadCandidates);
 $("#f-search").addEventListener("input", renderCandidates);
 
@@ -391,7 +439,7 @@ $("#settings-form").addEventListener("submit", (e) => {
 $("#btn-reset").addEventListener("click", () =>
   run(async () => {
     const defaults = {
-      window_years: 10, window_start: "", window_end: "", track_min_plays: 25, track_min_months: 4, track_rule_alone: false,
+      window_years: 10, window_start: "", window_end: "", track_min_plays: 60, track_min_months: 6, track_rule_alone: true,
       album_min_track_pct: 50, album_min_track_plays: 10, album_min_months: 3, album_min_tracks: 5,
       forgotten_peak_years_ago: 3, forgotten_recent_max: 5, love_track_pct: 80, love_track_plays: 10,
       love_total_plays: 150, include_compilations: false, priority_max: 5,

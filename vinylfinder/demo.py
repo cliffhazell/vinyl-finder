@@ -11,8 +11,8 @@ import json
 import random
 import time
 
+from .analysis import store_tracklist
 from .db import DB
-from .normalize import track_key
 
 DAY = 86400
 
@@ -82,10 +82,10 @@ def seed(db: DB, now: float | None = None) -> int:
     # Pretend we already looked up real tracklists.
     for artist_n, album_n, tracks in [
         ("the lantern hours", "glass weather", lantern),
-        ("mira solano", "northbound", ["a", "b", "c", "d", "e", "f", "g", "h"]),
-        ("paper comets", "signal fires", ["1", "2", "3", "4", "5", "6", "7"]),
+        ("mira solano", "northbound", ["Northbound", "Salt Roads", "Kilometre Zero", "Harbour Wall", "Ash & Cedar",
+                                       "Rivers Run Late", "Quiet Engine", "Lighthouse Keeper"]),
+        ("paper comets", "signal fires", ["Kites", "Signal Fires", "Tin Roof", "Morning Static", "Lowlands",
+                                         "Embers", "Coda"]),
     ]:
-        keys = sorted({track_key(t) for t in tracks})
-        db.x("INSERT OR REPLACE INTO album_info VALUES (?,?,?,?,?)",
-             (artist_n, album_n, len(keys), json.dumps(keys), int(now)))
+        store_tracklist(db, artist_n, album_n, tracks, "demo")
     return len(unique)

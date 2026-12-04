@@ -122,3 +122,27 @@ table.list img { width: 40px; height: 40px; object-fit: cover; border-radius: 4p
   .discogs { grid-column: 2 / -1; border-left: none; padding-left: 0; }
   .two-col { grid-template-columns: 1fr; }
 }
+
+/* Track strip: one bar per album track, in order */
+.strip { margin: 0.45rem 0 0.2rem; max-width: 460px; }
+.strip-head { font-size: 0.82rem; margin-bottom: 0.2rem; }
+.bars { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 40px; border-bottom: 1px solid var(--line); }
+.bars::after { /* threshold line */
+  content: ""; position: absolute; left: 0; right: 0; bottom: var(--rule);
+  border-top: 1px dashed #b9ae9f; pointer-events: none;
+}
+.tb { flex: 1 1 0; max-width: 22px; height: 100%; display: flex; align-items: flex-end; cursor: default; }
+.tb i { display: block; width: 100%; border-radius: 4px 4px 0 0; }
+.tb.hit i { background: var(--accent); }
+.tb.low i { background: #e7b5a2; }
+.tb.zero i { height: 2px !important; background: #cfc6b9; border-radius: 1px; }
+.tb.extra { opacity: 0.45; }
+.tb:hover i { filter: brightness(0.85); }
+.hbar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; vertical-align: middle; margin-right: 0.3rem; }
+.hbar.hit { background: var(--accent); }
+.hbar.low { background: #e7b5a2; }
+.badge.single { background: #fff4d6; color: #7a5a00; border-color: #efd99a; }
+#tip {
+  position: fixed; z-index: 20; pointer-events: none; white-space: pre-line;
+  background: var(--ink); color: #fff; font-size: 0.8rem; padding: 0.35rem 0.55rem; border-radius: 6px; max-width: 320px;
+}

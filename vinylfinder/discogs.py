@@ -131,6 +131,10 @@ class Discogs:
         )
         return [v for v in versions if is_vinyl(v)]
 
+    def master_tracklist(self, master_id: int) -> list[str]:
+        data = self._req("GET", f"/masters/{master_id}")
+        return [t["title"] for t in data.get("tracklist", []) if t.get("type_", "track") in ("track", "index") and t.get("title")]
+
     def release(self, release_id: int) -> dict:
         return self._req("GET", f"/releases/{release_id}", params={"curr_abbr": self.currency})
 

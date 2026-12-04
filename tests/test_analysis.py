@@ -30,10 +30,30 @@ def test_default_rules(db):
     assert not found["Signal Fires"]["forgotten"]
 
 
-def test_loved_track_alone_is_opt_in(db):
-    assert "Halcyon Static" not in run(db)
-    hs = run(db, track_rule_alone=True)["Halcyon Static"]
-    assert hs["track_rule"] and not hs["album_rule"]
+def test_single_track_needs_a_high_bar(db):
+    assert "Halcyon Static" not in run(db)          # 48 plays < 60
+    hs = run(db, track_min_plays=40)["Halcyon Static"]
+    assert hs["single_track"] and hs["track_rule"] and not hs["album_rule"]
+    assert "Halcyon Static" not in run(db, track_min_plays=40, track_rule_alone=False)
+
+
+def test_tracklist_in_album_order_with_unplayed(db):
+    nb = run(db)["Northbound"]
+    titles = [t["title"] for t in nb["tracklist"]]
+    assert titles[:4] == ["Northbound", "Salt Roads", "Kilometre Zero", "Harbour Wall"]
+    assert nb["tracklist"][3]["plays"] == 0 and nb["tracks_played"] == 7
+    assert nb["tracklist_status"] == "found"
+    gw = run(db)["Glass Weather"]
+    extra = [t for t in gw["tracklist"] if t["extra"]]
+    assert [t["title"] for t in extra] == ["Glass Weather (Demo)"]
+    # Merged remaster plays count toward the track
+    assert gw["tracklist"][1]["all_time"] > gw["tracklist"][1]["plays"] - 1
+
+
+def test_tracklist_without_known_list(db):
+    hs = run(db, track_min_plays=40)["Halcyon Static"]
+    assert hs["tracklist_status"] == "not_checked"
+    assert [t["title"] for t in hs["tracklist"]] == ["Halcyon Static", "Second Sun"]
 
 
 def test_loved_track_boosts_score(db):
@@ -43,7 +63,7 @@ def test_loved_track_boosts_score(db):
 
 
 def test_binge_and_single_listen_excluded(db):
-    found = run(db, track_min_plays=1, track_min_months=2, track_rule_alone=True)
+    found = run(db, track_min_plays=1, track_min_months=2)
     assert "Summer Static" not in found  # 45 plays, but all in one week
     assert "Numbers" not in run(db)
 
@@ -67,7 +87,8 @@ def test_window_excludes_old_plays(db):
 
 def test_thresholds_are_live(db):
     assert "Northbound" not in run(db, album_min_track_pct=95)
-    assert "Halcyon Static" not in run(db, track_min_plays=60, track_rule_alone=True)
+    assert "Halcyon Static" in run(db, track_min_plays=48)
+    assert "Halcyon Static" not in run(db, track_min_plays=49)
 
 
 def test_separate_override(db):

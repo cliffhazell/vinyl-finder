@@ -17,11 +17,11 @@ DEFAULT_SETTINGS = {
     "window_years": 10,
     "window_start": "",          # ISO date; overrides window_years when set
     "window_end": "",            # ISO date; empty means today
-    # Rule A: one track you clearly loved. By default this only boosts ranking;
-    # a single hit is too common to make an album a candidate on its own.
-    "track_min_plays": 25,
-    "track_min_months": 4,
-    "track_rule_alone": False,
+    # Single track you really love: high bar, since a hit is common. Also boosts
+    # the ranking of albums that pass the album rule.
+    "track_min_plays": 60,
+    "track_min_months": 6,
+    "track_rule_alone": True,
     # Rule B (the main gate): you played most of the album, repeatedly, over time.
     "album_min_track_pct": 50,
     "album_min_track_plays": 10,

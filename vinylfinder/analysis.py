@@ -170,12 +170,30 @@ def _month(ts: int) -> str:
 
 
 def load_album_info(db: DB) -> dict:
-    """album id -> (track_count or None, set of normalised track titles)."""
+    """album id -> {count, keys, names, source}. A row with count None means we looked and found nothing."""
     info = {}
-    for r in db.q("SELECT artist_n, album_n, track_count, tracks_json FROM album_info"):
+    for r in db.q("SELECT * FROM album_info"):
+        names = json.loads(r["names_json"]) if r["names_json"] else None
         keys = set(json.loads(r["tracks_json"]) or []) if r["tracks_json"] else set()
-        info[make_id(r["artist_n"], r["album_n"])] = (r["track_count"], keys)
+        info[make_id(r["artist_n"], r["album_n"])] = {
+            "count": r["track_count"], "keys": keys, "names": names, "source": r["source"],
+        }
     return info
+
+
+def store_tracklist(db: DB, artist_n: str, album_n: str, names: list | None, source: str) -> None:
+    ordered, seen = [], set()
+    for n in names or []:
+        k = track_key(n)
+        if k and k not in seen:
+            seen.add(k)
+            ordered.append(n)
+    db.x(
+        "INSERT OR REPLACE INTO album_info(artist_n, album_n, track_count, tracks_json, fetched_at, names_json, source) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (artist_n, album_n, len(ordered) or None, json.dumps(sorted(seen)), int(time.time()),
+         json.dumps(ordered) if ordered else None, source if ordered else None),
+    )
 
 
 def _track_stats(alb: Album, start: int, end: int):
@@ -227,7 +245,8 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
         track_rule = top_plays >= s["track_min_plays"] and len(months[top_track]) >= s["track_min_months"]
 
         # Rule B: most of the album, several plays each, over several months.
-        known_count, official = album_info.get(alb.id, (None, set()))
+        info = album_info.get(alb.id) or {}
+        known_count, official = info.get("count"), info.get("keys") or set()
         heard = {t for _, t in alb.plays}
         total_tracks = known_count or len(heard)
         estimated = not known_count
@@ -245,6 +264,7 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
         )
         if not (album_rule or (track_rule and s["track_rule_alone"])):
             continue
+        tracklist = _tracklist(index, alb, counts, info, official if official and len(heard & official) * 2 >= len(heard) else set())
 
         # All-time shape of the listening: when did it peak, is it quiet now?
         years = Counter(time.gmtime(ts).tm_year for ts, _ in alb.plays)
@@ -291,6 +311,10 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
                 "all_time_plays": len(alb.plays),
                 "tracks_total": total_tracks,
                 "tracks_estimated": estimated,
+                "tracklist_status": "found" if known_count else ("not_found" if alb.id in album_info else "not_checked"),
+                "tracklist": tracklist,
+                "tracks_played": sum(1 for t in tracklist if t["plays"] and not t["extra"]),
+                "single_track": track_rule and not album_rule,
                 "tracks_qualifying": qualifying,
                 "coverage": round(coverage * 100),
                 "months": len(album_months),
@@ -308,6 +332,37 @@ def evaluate(index: Index, settings: dict, album_info: dict, now: float | None =
         )
     results.sort(key=lambda r: -r["score"])
     return results
+
+
+def _tracklist(index: Index, alb: Album, counts: Counter, info: dict, official: set) -> list[dict]:
+    """The album's tracks in order with plays in the window; unplayed tracks included.
+
+    Without a known tracklist, played tracks are listed by plays. Played tracks that
+    are not on the official tracklist (bonus cuts, demos) come last, marked extra.
+    """
+    all_time = Counter(t for _, t in alb.plays)
+
+    def row(key, title, extra=False):
+        return {"title": title, "plays": counts.get(key, 0), "all_time": all_time.get(key, 0), "extra": extra}
+
+    def played_title(key):
+        return index.track_names[(alb.artist_n, key)].most_common(1)[0][0]
+
+    rows, seen = [], set()
+    names = info.get("names") if official else None
+    if names:
+        for n in names:
+            k = track_key(n)
+            if k in seen:
+                continue
+            seen.add(k)
+            rows.append(row(k, played_title(k) if k in all_time else n))
+    for k, _ in all_time.most_common():
+        if k not in seen and not (official and k in official):
+            rows.append(row(k, played_title(k), extra=bool(names)))
+    if not names:
+        rows.sort(key=lambda r: -r["plays"])
+    return rows
 
 
 def album_detail(index: Index, album_id: str, settings: dict, now: float | None = None) -> dict | None:

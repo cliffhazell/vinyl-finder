@@ -79,6 +79,10 @@ class DB:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(album_info)")}
+        if "names_json" not in cols:  # added in v0.2: ordered display names + where they came from
+            self.conn.execute("ALTER TABLE album_info ADD COLUMN names_json TEXT")
+            self.conn.execute("ALTER TABLE album_info ADD COLUMN source TEXT")
         self.conn.commit()
 
     def q(self, sql: str, params=()) -> list[sqlite3.Row]:

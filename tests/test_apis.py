@@ -48,6 +48,7 @@ def test_lastfm_sync_backfill_and_incremental(tmp_path, monkeypatch):
     svc.sync_lastfm({"done": 0, "total": 0})
     assert svc.db.one("SELECT COUNT(*) n FROM scrobbles")["n"] == 452
     assert svc.db.one("SELECT track_count FROM album_info")["track_count"] == 9
+    assert json.loads(svc.db.one("SELECT names_json FROM album_info")["names_json"])[0] == "T0"
 
 
 def discogs_transport(calls):
@@ -67,6 +68,12 @@ def discogs_transport(calls):
                 {"id": 4, "format": "LP, Album, Promo", "released": "2024", "major_formats": ["Vinyl"]},
                 {"id": 5, "format": "CD, Album", "released": "2024", "major_formats": ["CD"]},
             ]})
+        if path == "/masters/10":
+            return httpx.Response(200, json={"tracklist": [
+                {"position": "", "type_": "heading", "title": "Side A"},
+                {"position": "A1", "type_": "track", "title": "Halcyon Static"},
+                {"position": "A2", "type_": "track", "title": "Second Sun"},
+                {"position": "B1", "type_": "track", "title": "Third Moon"}]})
         if path.startswith("/marketplace/stats/"):
             rid = int(path.rsplit("/", 1)[1])
             price = {1: 400, 2: 250, 3: 600}[rid]
@@ -90,7 +97,8 @@ def dc(monkeypatch):
 def test_match_default_and_love(tmp_path, dc):
     client, calls = dc
     svc = Service(tmp_path)
-    cand = {"artist": "Kestrel Union", "title": "Halcyon Static", "lookup_title": "Halcyon Static", "love": False}
+    cand = {"artist": "Kestrel Union", "title": "Halcyon Static", "lookup_title": "Halcyon Static", "love": False,
+            "artist_n": "kestrel union", "album_n": "halcyon static"}
     m = svc.match_album(client, cand)
     assert m["master_id"] == 10 and m["vinyl_versions"] == 4  # CD dropped
     assert 4 not in [p["release_id"] for p in m["priced"]]     # promo never priced
@@ -100,6 +108,9 @@ def test_match_default_and_love(tmp_path, dc):
     stats_calls = [c for c in calls if c[1].startswith("/marketplace")]
     assert all(c[2]["curr_abbr"] == "SEK" for c in stats_calls)
     assert len(stats_calls) == 3                               # prices cached on second match
+    row = svc.db.one("SELECT * FROM album_info")
+    assert row["source"] == "Discogs" and json.loads(row["names_json"]) == ["Halcyon Static", "Second Sun", "Third Moon"]
+    assert len([c for c in calls if c[1] == "/masters/10"]) == 1  # not refetched once stored
 
 
 def test_add_to_wantlist(tmp_path, dc, monkeypatch):

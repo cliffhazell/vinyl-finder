@@ -24,11 +24,17 @@
 </header>
 <div id="jobs"></div>
 <div id="toast" hidden></div>
+<div id="tip" hidden></div>
 
 <main>
   <!-- Candidates -->
   <section id="tab-candidates" class="tab active">
     <div class="toolbar">
+      <select id="f-kind">
+        <option value="all">Albums and single tracks</option>
+        <option value="album">Albums only</option>
+        <option value="single">Single tracks only</option>
+      </select>
       <label><input type="checkbox" id="f-forgotten"> Forgotten only</label>
       <label><input type="checkbox" id="f-wanted" checked> Show already in wantlist</label>
       <label><input type="checkbox" id="f-hidden"> Show owned &amp; dismissed</label>
@@ -82,11 +88,11 @@
         <label>to <input type="date" name="window_end"></label>
       </fieldset>
       <fieldset>
-        <legend>Loved track</legend>
-        <p class="muted">Ranks an album higher. On its own it doesn't make the album a candidate unless you tick the box below.</p>
+        <legend>A single track you really love</legend>
+        <p class="muted">Kept deliberately high: a hit you played a lot is common. It always ranks an album higher.</p>
         <label>At least <input type="number" name="track_min_plays" min="1"> plays of a single track</label>
         <label>spread over at least <input type="number" name="track_min_months" min="1"> different months</label>
-        <label><input type="checkbox" name="track_rule_alone"> A loved track alone is enough to make its album a candidate</label>
+        <label><input type="checkbox" name="track_rule_alone"> A track this loved is enough on its own to list its record (shown with a <i>Single track</i> badge)</label>
       </fieldset>
       <fieldset>
         <legend>Most of the album (required)</legend>
@@ -149,9 +155,10 @@
       <div class="title"><b class="artist"></b> – <span class="album"></span></div>
       <div class="badges"></div>
       <ul class="reasons"></ul>
+      <div class="strip"></div>
       <div class="stats muted"></div>
       <div class="actions">
-        <button class="link btn-tracks">Tracks</button>
+        <button class="link btn-tracks">Tracklist</button>
         <button class="link btn-dismiss">Not interested</button>
       </div>
       <div class="tracks" hidden></div>

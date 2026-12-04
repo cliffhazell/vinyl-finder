@@ -142,19 +142,22 @@ class Service:
     def fetch_tracklists(self, job: dict, lf: LastFM | None = None):
         lf = lf or self.lastfm()
         idx = self.index()
-        known = set(analysis.load_album_info(self.db))
-        todo = analysis.albums_needing_tracklists(idx, self.settings(), known)
+        info = analysis.load_album_info(self.db)
+        # Albums that might pass the album rule, plus every current candidate
+        # (so its tracklist can be shown), plus rows saved before track order was kept.
+        todo = {a.id: a for a in analysis.albums_needing_tracklists(idx, self.settings(), set(info))}
+        for c in analysis.evaluate(idx, self.settings(), info):
+            i = info.get(c["id"])
+            if i is None or (i["count"] and not i["names"]):
+                todo[c["id"]] = idx.albums[c["id"]]
+        todo = list(todo.values())
         job.update(done=0, total=len(todo))
         for i, alb in enumerate(todo, 1):
             job["message"] = f"Album tracklists {i}/{len(todo)}: {alb.artist} – {alb.title}"
             names = lf.album_tracks(alb.artist, alb.lookup_title)
             if names is None and alb.lookup_title != alb.title:
                 names = lf.album_tracks(alb.artist, alb.title)
-            keys = sorted({track_key(n) for n in names}) if names else None
-            self.db.x(
-                "INSERT OR REPLACE INTO album_info VALUES (?,?,?,?,?)",
-                (alb.artist_n, alb.album_n, len(keys) if keys else None, json.dumps(keys), int(time.time())),
-            )
+            analysis.store_tracklist(self.db, alb.artist_n, alb.album_n, names, "Last.fm")
             job["done"] = i
 
     # --- Discogs account sync --------------------------------------------------
@@ -225,6 +228,8 @@ class Service:
             versions = [{"id": found["id"], "title": found.get("title"), "format": ", ".join(found.get("format", [])),
                          "label": ", ".join(found.get("label", [])[:1]), "country": found.get("country"),
                          "released": found.get("year"), "major_formats": ["Vinyl"], "thumb": found.get("thumb")}]
+        if master_id:
+            self._discogs_tracklist(dc, cand, master_id)
         if not versions:
             return {"status": "no_vinyl", "master_id": master_id, "cover": found.get("cover_image") or found.get("thumb")}
         priced = []
@@ -249,6 +254,16 @@ class Service:
             "priced": priced,
             "others": others[:60],
         }
+
+    def _discogs_tracklist(self, dc: Discogs, cand: dict, master_id: int) -> None:
+        """Use the Discogs tracklist when Last.fm had none (one extra API call)."""
+        row = self.db.one("SELECT names_json FROM album_info WHERE artist_n=? AND album_n=?",
+                          (cand["artist_n"], cand["album_n"]))
+        if row and row["names_json"]:
+            return
+        names = dc.master_tracklist(master_id)
+        if names:
+            analysis.store_tracklist(self.db, cand["artist_n"], cand["album_n"], names, "Discogs")
 
     def match_many(self, job: dict, ids: list[str]):
         dc = self.discogs()
